@@ -107,7 +107,11 @@
                 <td style="text-align: right;">
                   <% if (isPaid) { %>
                     <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
-                      <% if (item.variant_id) { %>
+                      <% if (item.selected_file_id) { %>
+                        <a href="/user/download/file/<%= item.selected_file_id %>" download class="btn btn-primary btn-sm" style="padding: 6px 14px; font-size: 0.82rem; font-weight: 700; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; background-color: var(--primary);">
+                          <i class="fa-solid fa-download"></i> Download <%= item.format_label || item.format_name || 'Machine File' %>
+                        </a>
+                      <% } else if (item.variant_id) { %>
                         <a href="/user/download/<%= item.design_id || item.id %>/all?variant_id=<%= item.variant_id %>" download class="btn btn-primary btn-sm" style="padding: 6px 14px; font-size: 0.82rem; font-weight: 700; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; background-color: var(--primary);">
                           <i class="fa-solid fa-download"></i> Download <%= item.variant_name || 'Machine File' %>
                         </a>
@@ -180,7 +184,11 @@
             <!-- Download or Unlock Area below -->
             <div class="order-m-item-action">
               <% if (isPaid) { %>
-                <% if (item.variant_id) { %>
+                <% if (item.selected_file_id) { %>
+                  <a href="/user/download/file/<%= item.selected_file_id %>" download class="order-m-download-btn">
+                    <i class="fa-solid fa-download"></i> Download <%= item.format_label || item.format_name || 'Machine File' %>
+                  </a>
+                <% } else if (item.variant_id) { %>
                   <a href="/user/download/<%= item.design_id || item.id %>/all?variant_id=<%= item.variant_id %>" download class="order-m-download-btn">
                     <i class="fa-solid fa-download"></i> Download <%= item.variant_name || 'Machine File' %>
                   </a>

@@ -280,22 +280,27 @@
       </script>
 
       <%
-        const hasVariants = (typeof variants !== 'undefined' && Array.isArray(variants) && variants.length > 0);
-        const purchasedVariantList = (typeof purchasedVariantIds !== 'undefined' && Array.isArray(purchasedVariantIds)) ? purchasedVariantIds : [];
-        const isFullyPurchasedLegacy = (!hasVariants && typeof hasPurchased !== 'undefined' && hasPurchased);
+        const filesList = (typeof downloadFiles !== 'undefined' && Array.isArray(downloadFiles)) ? downloadFiles : [];
+        const hasMultipleFiles = filesList.length >= 2;
+        const purchasedFileList = (typeof purchasedFileIds !== 'undefined' && Array.isArray(purchasedFileIds)) ? purchasedFileIds : [];
+        const defaultSelectedFile = hasMultipleFiles ? filesList[0] : (filesList.length === 1 ? filesList[0] : null);
+        const isDefaultPurchased = (hasMultipleFiles && defaultSelectedFile) ? purchasedFileList.includes(defaultSelectedFile.id) : false;
+        const isFullyPurchasedLegacy = (!hasMultipleFiles && typeof hasPurchased !== 'undefined' && hasPurchased);
       %>
 
       <!-- Add to Cart & Buy Now Actions -->
       <form action="/cart/add" method="POST" class="detail-action-form" id="addToCartForm">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <input type="hidden" name="design_id" value="<%= design.id %>">
-        <input type="hidden" name="variant_id" id="addToCartVariantId" value="">
+        <input type="hidden" name="selected_file_id" id="addToCartSelectedFileId" value="<%= defaultSelectedFile ? defaultSelectedFile.id : '' %>">
+        <input type="hidden" name="variant_id" id="addToCartVariantId" value="<%= defaultSelectedFile ? defaultSelectedFile.id : '' %>">
       </form>
 
       <form action="/cart/buy-now?_csrf=<%= csrfToken %>" method="POST" id="buyNowForm">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <input type="hidden" name="design_id" value="<%= design.id %>">
-        <input type="hidden" name="variant_id" id="buyNowVariantId" value="">
+        <input type="hidden" name="selected_file_id" id="buyNowSelectedFileId" value="<%= defaultSelectedFile ? defaultSelectedFile.id : '' %>">
+        <input type="hidden" name="variant_id" id="buyNowVariantId" value="<%= defaultSelectedFile ? defaultSelectedFile.id : '' %>">
       </form>
 
       <div class="detail-action-box" style="margin-top: 1rem; display: flex; flex-direction: column; gap: 10px;">
@@ -312,48 +317,77 @@
               <strong>Available Formats:</strong> <%= (design.formats ? [...new Set(design.formats.split(',').map(f => f.trim().toUpperCase()))].join(' • ') : 'DST') %>
             </div>
             <% const cleanTitle = design.title || design.slug || ('AED_' + design.id); %>
-            <a href="/user/download/<%= design.id %>" download class="btn btn-primary" style="padding: 0.75rem 1.2rem; font-size: 0.95rem; border-radius: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; background-color: var(--primary);">
-              <i class="fa-solid fa-download"></i> Download <%= cleanTitle %>.zip
+            <a href="<%= filesList.length === 1 ? ('/user/download/file/' + filesList[0].id) : ('/user/download/' + design.id) %>" download class="btn btn-primary" style="padding: 0.75rem 1.2rem; font-size: 0.95rem; border-radius: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; background-color: var(--primary);">
+              <i class="fa-solid fa-download"></i> Download <%= cleanTitle %>
             </a>
           </div>
         <% } else { %>
-          <% if (hasVariants) { %>
-            <!-- File Type Variant Selection -->
+          <% if (hasMultipleFiles) { %>
+            <!-- Select File Format Card (Multiple Files) -->
             <div class="variant-selection-section" id="variantSelectionSection">
               <div class="variant-selection-header">
                 <label class="variant-label">
-                  <span>Select File / Machine Type:</span>
+                  <span>Select File Format:</span>
                   <span class="req">*</span>
                 </label>
-                <span class="variant-selection-hint">Choose one option before checkout</span>
+                <span class="variant-selection-hint">Choose one format before checkout</span>
               </div>
 
-              <div class="variant-pills-grid" id="variantPillsGrid">
-                <% variants.forEach(v => { %>
-                  <% const isPurchased = purchasedVariantList.includes(v.id); %>
-                  <button type="button" 
-                          class="variant-pill-btn <%= isPurchased ? 'is-purchased' : '' %>" 
-                          data-variant-id="<%= v.id %>" 
-                          data-variant-name="<%= v.variant_name %>" 
-                          data-purchased="<%= isPurchased ? '1' : '0' %>">
-                    <span class="variant-pill-name"><%= v.variant_name %></span>
-                    <% if (isPurchased) { %>
-                      <span class="variant-pill-tag"><i class="fa-solid fa-circle-check"></i> Already purchased</span>
+              <%
+                const hasGroups = filesList.some(f => f.format_group && f.format_group.trim());
+                let groupedFiles = {};
+                if (hasGroups) {
+                  filesList.forEach(f => {
+                    const g = (f.format_group && f.format_group.trim()) ? f.format_group.trim() : 'Other Formats';
+                    if (!groupedFiles[g]) groupedFiles[g] = [];
+                    groupedFiles[g].push(f);
+                  });
+                } else {
+                  groupedFiles['all'] = filesList;
+                }
+              %>
+
+              <div class="variant-pills-container" id="variantPillsContainer" style="display: flex; flex-direction: column; gap: 12px;">
+                <% Object.keys(groupedFiles).forEach((grpName, grpIdx) => { %>
+                  <div class="format-group-row">
+                    <% if (hasGroups && grpName !== 'all') { %>
+                      <div class="format-group-heading" style="font-size: 0.76rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); margin-bottom: 6px;">
+                        <%= grpName %>
+                      </div>
                     <% } %>
-                  </button>
+                    <div class="variant-pills-grid" style="display: flex; flex-wrap: wrap; gap: 8px;">
+                      <% groupedFiles[grpName].forEach((f, fIdx) => { %>
+                        <% 
+                          const isPurchased = purchasedFileList.includes(f.id);
+                          const isSelected = (defaultSelectedFile && defaultSelectedFile.id === f.id);
+                          const fLabel = f.format_label || f.label || f.file_format || ('Format ' + (fIdx + 1));
+                        %>
+                        <button type="button" 
+                                class="variant-pill-btn file-pill-btn <%= isPurchased ? 'is-purchased' : '' %> <%= isSelected ? 'is-selected' : '' %>" 
+                                data-file-id="<%= f.id %>" 
+                                data-file-name="<%= fLabel %>" 
+                                data-purchased="<%= isPurchased ? '1' : '0' %>">
+                          <span class="variant-pill-name"><%= fLabel %></span>
+                          <% if (isPurchased) { %>
+                            <span class="variant-pill-tag"><i class="fa-solid fa-circle-check"></i> Already purchased</span>
+                          <% } %>
+                        </button>
+                      <% }) %>
+                    </div>
+                  </div>
                 <% }) %>
               </div>
 
               <!-- Inline Alert for Already Purchased or Missing Selection -->
-              <div id="variantAlertBox" class="variant-alert-box" style="display: none;">
+              <div id="variantAlertBox" class="variant-alert-box" style="display: <%= isDefaultPurchased ? 'flex' : 'none' %>;">
                 <i class="fa-solid fa-triangle-exclamation"></i>
-                <span id="variantAlertMsg"></span>
+                <span id="variantAlertMsg"><%= isDefaultPurchased ? 'You Have Already Purchased This Design. Please Select Some Other File.' : '' %></span>
               </div>
 
-              <!-- Direct Download Box for an Already-Purchased Variant -->
-              <div id="variantPurchasedDownloadBox" class="variant-purchased-dl-box" style="display: none; margin-top: 8px; margin-bottom: 8px;">
-                <a href="#" id="variantDirectDownloadBtn" download class="btn btn-primary" style="padding: 0.65rem 1.1rem; font-size: 0.88rem; border-radius: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; background-color: #2E7D32;">
-                  <i class="fa-solid fa-download"></i> Download <span id="dlVariantName"></span>
+              <!-- Direct Download Box for an Already-Purchased File -->
+              <div id="variantPurchasedDownloadBox" class="variant-purchased-dl-box" style="display: <%= isDefaultPurchased ? 'block' : 'none' %>; margin-top: 8px; margin-bottom: 8px;">
+                <a href="<%= defaultSelectedFile ? '/user/download/file/' + defaultSelectedFile.id : '#' %>" id="variantDirectDownloadBtn" download class="btn btn-primary" style="padding: 0.65rem 1.1rem; font-size: 0.88rem; border-radius: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; background-color: #2E7D32;">
+                  <i class="fa-solid fa-download"></i> Download <span id="dlVariantName"><%= defaultSelectedFile ? (defaultSelectedFile.format_label || defaultSelectedFile.label || 'Machine File') : '' %></span>
                 </a>
               </div>
 
@@ -372,10 +406,10 @@
             </div>
           <% } %>
 
-          <button type="submit" form="addToCartForm" id="detailAddToCartBtn" class="btn btn-outline btn-block btn-lg" style="border-color: var(--primary); color: var(--primary);">
+          <button type="submit" form="addToCartForm" id="detailAddToCartBtn" class="btn btn-outline btn-block btn-lg" style="border-color: var(--primary); color: var(--primary); <%= isDefaultPurchased ? 'opacity: 0.5; cursor: not-allowed;' : '' %>" <%= isDefaultPurchased ? 'disabled' : '' %>>
             <i class="fa-solid fa-cart-shopping"></i> Add to Cart
           </button>
-          <button type="submit" form="buyNowForm" id="detailBuyNowBtn" class="btn btn-primary btn-block btn-lg">
+          <button type="submit" form="buyNowForm" id="detailBuyNowBtn" class="btn btn-primary btn-block btn-lg" style="<%= isDefaultPurchased ? 'opacity: 0.5; cursor: not-allowed;' : '' %>" <%= isDefaultPurchased ? 'disabled' : '' %>>
             <i class="fa-solid fa-bag-shopping"></i> Buy Now
           </button>
           <div style="font-size: 0.82rem; color: #666; margin-top: 0.3rem; text-align: center;">
@@ -811,7 +845,9 @@
   });
 
   document.addEventListener('DOMContentLoaded', () => {
-    const hasVariants = <%= (typeof variants !== 'undefined' && Array.isArray(variants) && variants.length > 0) ? 'true' : 'false' %>;
+    const hasMultipleFiles = <%= hasMultipleFiles ? 'true' : 'false' %>;
+    const addToCartSelectedFileInput = document.getElementById('addToCartSelectedFileId');
+    const buyNowSelectedFileInput = document.getElementById('buyNowSelectedFileId');
     const addToCartVariantInput = document.getElementById('addToCartVariantId');
     const buyNowVariantInput = document.getElementById('buyNowVariantId');
     const addToCartBtn = document.getElementById('detailAddToCartBtn');
@@ -821,10 +857,10 @@
     const variantDlBox = document.getElementById('variantPurchasedDownloadBox');
     const directDlBtn = document.getElementById('variantDirectDownloadBtn');
     const dlVariantName = document.getElementById('dlVariantName');
-    const variantPillBtns = document.querySelectorAll('.variant-pill-btn');
+    const filePillBtns = document.querySelectorAll('.file-pill-btn');
 
-    let currentSelectedVariantId = '';
-    let isSelectedVariantPurchased = false;
+    let currentSelectedFileId = '<%= defaultSelectedFile ? defaultSelectedFile.id : "" %>';
+    let isSelectedFilePurchased = <%= isDefaultPurchased ? 'true' : 'false' %>;
 
     function showAlert(msg) {
       if (variantAlertBox && variantAlertMsg) {
@@ -839,54 +875,74 @@
       }
     }
 
-    if (hasVariants && variantPillBtns.length > 0) {
-      variantPillBtns.forEach(btn => {
+    if (hasMultipleFiles && filePillBtns.length > 0) {
+      filePillBtns.forEach(btn => {
         btn.addEventListener('click', function() {
-          const vId = this.dataset.variantId;
+          const fId = this.dataset.fileId;
           const isPurchased = this.dataset.purchased === '1';
-          const vName = this.dataset.variantName || 'Selected File';
+          const fName = this.dataset.fileName || 'Selected File';
 
           // Update active pill state
-          variantPillBtns.forEach(b => b.classList.remove('is-selected'));
+          filePillBtns.forEach(b => b.classList.remove('is-selected'));
           this.classList.add('is-selected');
 
-          currentSelectedVariantId = vId;
-          isSelectedVariantPurchased = isPurchased;
+          currentSelectedFileId = fId;
+          isSelectedFilePurchased = isPurchased;
 
           if (isPurchased) {
             showAlert('You Have Already Purchased This Design. Please Select Some Other File.');
-            if (addToCartBtn) { addToCartBtn.disabled = true; addToCartBtn.style.opacity = '0.5'; }
-            if (buyNowBtn) { buyNowBtn.disabled = true; buyNowBtn.style.opacity = '0.5'; }
+            if (addToCartBtn) {
+              addToCartBtn.disabled = true;
+              addToCartBtn.style.opacity = '0.5';
+              addToCartBtn.style.cursor = 'not-allowed';
+            }
+            if (buyNowBtn) {
+              buyNowBtn.disabled = true;
+              buyNowBtn.style.opacity = '0.5';
+              buyNowBtn.style.cursor = 'not-allowed';
+            }
+            if (addToCartSelectedFileInput) addToCartSelectedFileInput.value = '';
+            if (buyNowSelectedFileInput) buyNowSelectedFileInput.value = '';
             if (addToCartVariantInput) addToCartVariantInput.value = '';
             if (buyNowVariantInput) buyNowVariantInput.value = '';
 
             if (variantDlBox && directDlBtn) {
-              directDlBtn.href = '/user/download/<%= design.id %>/all?variant_id=' + encodeURIComponent(vId);
-              if (dlVariantName) dlVariantName.textContent = vName;
+              directDlBtn.href = '/user/download/file/' + encodeURIComponent(fId);
+              if (dlVariantName) dlVariantName.textContent = fName;
               variantDlBox.style.display = 'block';
             }
           } else {
             hideAlert();
             if (variantDlBox) variantDlBox.style.display = 'none';
-            if (addToCartBtn) { addToCartBtn.disabled = false; addToCartBtn.style.opacity = '1'; }
-            if (buyNowBtn) { buyNowBtn.disabled = false; buyNowBtn.style.opacity = '1'; }
-            if (addToCartVariantInput) addToCartVariantInput.value = vId;
-            if (buyNowVariantInput) buyNowVariantInput.value = vId;
+            if (addToCartBtn) {
+              addToCartBtn.disabled = false;
+              addToCartBtn.style.opacity = '1';
+              addToCartBtn.style.cursor = 'pointer';
+            }
+            if (buyNowBtn) {
+              buyNowBtn.disabled = false;
+              buyNowBtn.style.opacity = '1';
+              buyNowBtn.style.cursor = 'pointer';
+            }
+            if (addToCartSelectedFileInput) addToCartSelectedFileInput.value = fId;
+            if (buyNowSelectedFileInput) buyNowSelectedFileInput.value = fId;
+            if (addToCartVariantInput) addToCartVariantInput.value = fId;
+            if (buyNowVariantInput) buyNowVariantInput.value = fId;
           }
         });
       });
     }
 
-    function validateVariantSelection(e) {
-      if (!hasVariants) return true;
-      if (!currentSelectedVariantId) {
+    function validateFileSelection(e) {
+      if (!hasMultipleFiles) return true;
+      if (!currentSelectedFileId) {
         e.preventDefault();
-        showAlert('Please select a file / machine type to proceed.');
+        showAlert('Please select a file format to proceed.');
         const section = document.getElementById('variantSelectionSection');
         if (section) section.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return false;
       }
-      if (isSelectedVariantPurchased) {
+      if (isSelectedFilePurchased) {
         e.preventDefault();
         showAlert('You Have Already Purchased This Design. Please Select Some Other File.');
         return false;
@@ -897,7 +953,7 @@
     const addToCartForm = document.getElementById('addToCartForm');
     if (addToCartForm) {
       addToCartForm.addEventListener('submit', function(e) {
-        if (!validateVariantSelection(e)) return;
+        if (!validateFileSelection(e)) return;
 
         if (typeof window.isUserLoggedIn !== 'undefined' && !window.isUserLoggedIn) {
           e.preventDefault();
@@ -914,11 +970,11 @@
     const buyNowForm = document.getElementById('buyNowForm');
     if (buyNowForm) {
       buyNowForm.addEventListener('submit', function(e) {
-        if (!validateVariantSelection(e)) return;
+        if (!validateFileSelection(e)) return;
 
         if (typeof window.isUserLoggedIn !== 'undefined' && !window.isUserLoggedIn) {
           e.preventDefault();
-          const returnUrl = '/cart/buy-now?design_id=<%= design.id %>' + (currentSelectedVariantId ? '&variant_id=' + encodeURIComponent(currentSelectedVariantId) : '');
+          const returnUrl = '/cart/buy-now?design_id=<%= design.id %>' + (currentSelectedFileId ? '&selected_file_id=' + encodeURIComponent(currentSelectedFileId) + '&variant_id=' + encodeURIComponent(currentSelectedFileId) : '');
           if (typeof openLoginModal === 'function') {
             openLoginModal(() => buyNowForm.submit(), returnUrl);
           } else {

@@ -243,7 +243,10 @@
         <span title="${dispName}">${dispName}</span>
       </td>
       <td style="padding: 10px;">
-        <input type="text" class="form-control-custom file-label-input" value="${fileInfo.label || ''}" placeholder="e.g. 5x7 hoop, Front neck" style="height: 32px; font-size: 0.8rem; padding: 0 8px;">
+        <input type="text" class="form-control-custom file-format-label-input" value="${fileInfo.format_label || fileInfo.label || ''}" placeholder="e.g. DST, JEF USHA 450E" style="height: 32px; font-size: 0.8rem; padding: 0 8px;" data-file-id="${fileId}">
+      </td>
+      <td style="padding: 10px;">
+        <input type="text" class="form-control-custom file-format-group-input" value="${fileInfo.format_group || ''}" placeholder="e.g. JEF" style="height: 32px; font-size: 0.8rem; padding: 0 8px;" data-file-id="${fileId}">
       </td>
       <td style="padding: 10px;">
         <span class="fmt-badge ${badgeClass}" style="padding: 2px 8px; border-radius: 6px; font-size: 0.7rem; font-weight: 800;">${fExt}</span>
@@ -268,6 +271,46 @@
       </td>
     `;
     tbody.appendChild(tr);
+
+    const allRows = document.querySelectorAll('#downloadFilesTableBody .download-file-row');
+    const notice = document.getElementById('multipleFilesNotice');
+    if (notice) notice.style.display = allRows.length >= 2 ? 'flex' : 'none';
+    if (allRows.length >= 2) {
+      const lblIn = tr.querySelector('.file-format-label-input');
+      if (lblIn && !lblIn.value.trim()) {
+        setTimeout(() => { lblIn.focus(); }, 150);
+      }
+    }
+    refreshFormatsBadges();
+  }
+
+  function updateFormatsDisplay(formatsStr) {
+    const fmtInput = document.getElementById('formatsInput');
+    const badgeContainer = document.getElementById('detectedFormatsBadges');
+    if (fmtInput) fmtInput.value = formatsStr;
+    if (badgeContainer) {
+      badgeContainer.innerHTML = '';
+      const list = formatsStr.split(',').map(s => s.trim()).filter(Boolean);
+      list.forEach(fmt => {
+        const span = document.createElement('span');
+        span.className = 'detected-fmt-pill';
+        span.style.cssText = 'background: #EDE7F6; color: #5E35B1; font-weight: 800; font-size: 0.76rem; padding: 4px 12px; border-radius: 6px; text-transform: uppercase;';
+        span.textContent = fmt;
+        badgeContainer.appendChild(span);
+      });
+    }
+  }
+
+  function refreshFormatsBadges() {
+    const rows = Array.from(document.querySelectorAll('#downloadFilesTableBody .download-file-row'));
+    const labels = rows.map(r => {
+      const inEl = r.querySelector('.file-format-label-input');
+      return inEl ? inEl.value.trim() : '';
+    }).filter(Boolean);
+    const distinct = [...new Set(labels)];
+    if (distinct.length > 0) {
+      updateFormatsDisplay(distinct.join(', '));
+    }
   }
 
   function syncDetectedFormats(newFmts) {
@@ -294,23 +337,40 @@
     }
   }
 
-  async function saveFileLabel(designId, fileId, label) {
+  async function saveFileFormatData(designId, fileId, format_label, format_group) {
     if (designId && !String(fileId).startsWith('staged_')) {
       const token = getCsrfToken();
-      await fetch(`/admin/api/designs/${designId}/files/update-label/${fileId}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRF-Token': token
-        },
-        body: JSON.stringify({ label, _csrf: token })
-      });
+      try {
+        const res = await fetch(`/admin/api/designs/${designId}/files/update-label/${fileId}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': token
+          },
+          body: JSON.stringify({ format_label, format_group, label: format_label, _csrf: token })
+        });
+        const data = await res.json();
+        if (data && data.formats) {
+          updateFormatsDisplay(data.formats);
+        }
+      } catch (err) {
+        console.warn('[DesignFiles] Error saving format label:', err);
+      }
     } else {
       const item = window.stagedDownloadFiles.find(f => f.id === fileId || f.file_id === fileId);
-      if (item) item.label = label;
+      if (item) {
+        item.format_label = format_label;
+        item.label = format_label;
+        if (format_group !== null && format_group !== undefined) item.format_group = format_group;
+      }
       const stagedIn = document.getElementById('stagedFilesInput');
       if (stagedIn) stagedIn.value = JSON.stringify(window.stagedDownloadFiles);
+      refreshFormatsBadges();
     }
+  }
+
+  async function saveFileLabel(designId, fileId, label) {
+    return saveFileFormatData(designId, fileId, label, null);
   }
 
   async function deleteDownloadFileRecord(designId, fileId, rowEl) {
@@ -335,16 +395,20 @@
     if (rowEl) rowEl.remove();
 
     const remaining = document.querySelectorAll('#downloadFilesTableBody .download-file-row');
+    const notice = document.getElementById('multipleFilesNotice');
+    if (notice) notice.style.display = remaining.length >= 2 ? 'flex' : 'none';
+
     if (remaining.length === 0) {
       document.getElementById('downloadFilesTableBody').innerHTML = `
         <tr id="noDownloadFilesRow">
-          <td colspan="5" style="text-align: center; padding: 2rem 1rem; color: var(--admin-text-muted); font-size: 0.85rem;">
+          <td colspan="6" style="text-align: center; padding: 2rem 1rem; color: var(--admin-text-muted); font-size: 0.85rem;">
             <i class="fa-solid fa-file-circle-plus" style="font-size: 1.8rem; display: block; margin-bottom: 6px; opacity: 0.5;"></i>
             No download files uploaded yet. Drag &amp; drop machine archives above.
           </td>
         </tr>
       `;
     }
+    refreshFormatsBadges();
   }
 
   function moveFileRowUp(row) {
@@ -439,31 +503,75 @@
         }
       });
 
-      // Event delegation for label input change / input
+      // Helper to extract and persist format data from row
+      function persistRowFormat(row) {
+        if (!row) return;
+        const fileId = row.dataset.fileId;
+        const lblIn = row.querySelector('.file-format-label-input');
+        const grpIn = row.querySelector('.file-format-group-input');
+        const format_label = lblIn ? lblIn.value.trim() : '';
+        const format_group = grpIn ? grpIn.value.trim() : '';
+        const designId = getCurrentDesignId();
+        if (fileId) {
+          saveFileFormatData(designId, fileId, format_label, format_group);
+        }
+      }
+
+      // Event delegation for format label / group change
       table.addEventListener('change', function (e) {
-        const input = e.target.closest('.file-label-input');
-        if (input) {
-          const row = input.closest('tr');
-          const fileId = row ? row.dataset.fileId : null;
-          const designId = getCurrentDesignId();
-          if (fileId) {
-            saveFileLabel(designId, fileId, input.value.trim());
-          }
+        if (e.target.closest('.file-format-label-input') || e.target.closest('.file-format-group-input') || e.target.closest('.file-label-input')) {
+          persistRowFormat(e.target.closest('tr'));
         }
       });
 
-      // Debounced live typing for label input
+      // Debounced live typing for format label / group inputs
       table.addEventListener('input', function (e) {
-        const input = e.target.closest('.file-label-input');
-        if (input) {
-          const row = input.closest('tr');
+        if (e.target.closest('.file-format-label-input') || e.target.closest('.file-format-group-input') || e.target.closest('.file-label-input')) {
+          const row = e.target.closest('tr');
           const fileId = row ? row.dataset.fileId : null;
-          const designId = getCurrentDesignId();
           if (fileId) {
             clearTimeout(labelDebounceTimers[fileId]);
             labelDebounceTimers[fileId] = setTimeout(() => {
-              saveFileLabel(designId, fileId, input.value.trim());
-            }, 600);
+              persistRowFormat(row);
+            }, 350);
+          }
+        }
+      });
+    }
+
+    // Client-side form submission validation
+    const designForm = document.getElementById('designForm');
+    if (designForm) {
+      designForm.addEventListener('submit', function (e) {
+        const rows = Array.from(document.querySelectorAll('#downloadFilesTableBody .download-file-row'));
+        if (rows.length >= 2) {
+          const seenLabels = new Set();
+          for (let i = 0; i < rows.length; i++) {
+            const row = rows[i];
+            const lblIn = row.querySelector('.file-format-label-input');
+            const val = lblIn ? lblIn.value.trim() : '';
+            if (!val) {
+              e.preventDefault();
+              e.stopPropagation();
+              alert(`When a design has 2 or more download files, each file must have a Format / Type Label (e.g. DST, JEF USHA 450E). Please fill in row #${i + 1}.`);
+              if (lblIn) {
+                lblIn.focus();
+                lblIn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }
+              return false;
+            }
+            const lower = val.toLowerCase();
+            if (seenLabels.has(lower)) {
+              e.preventDefault();
+              e.stopPropagation();
+              alert(`Each download file must have a unique Format / Type Label. Duplicate label found: "${val}".`);
+              if (lblIn) {
+                lblIn.focus();
+                lblIn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }
+              return false;
+            }
+            seenLabels.add(lower);
           }
         }
       });
@@ -528,6 +636,7 @@
   window.handleDownloadFilesSelect = handleDownloadFilesSelect;
   window.appendDownloadFileRow = appendDownloadFileRow;
   window.saveFileLabel = saveFileLabel;
+  window.saveFileFormatData = saveFileFormatData;
   window.deleteDownloadFileRecord = deleteDownloadFileRecord;
   window.moveFileRowUp = moveFileRowUp;
   window.moveFileRowDown = moveFileRowDown;

@@ -3,6 +3,7 @@ const Coupon = require('../models/Coupon');
 const Design = require('../models/Design');
 const DesignVariant = require('../models/DesignVariant');
 const Order = require('../models/Order');
+const db = require('../config/db');
 
 exports.getCart = async (req, res, next) => {
   try {
@@ -38,7 +39,8 @@ exports.getCart = async (req, res, next) => {
 
 exports.addToCart = async (req, res, next) => {
   try {
-    const { design_id, variant_id } = req.body;
+    const { design_id, selected_file_id, variant_id } = req.body;
+    const targetFileId = selected_file_id || variant_id || null;
     const userId = req.user ? req.user.id : null;
 
     const design = await Design.getById(design_id);
@@ -50,12 +52,22 @@ exports.addToCart = async (req, res, next) => {
       return res.redirect('/shop');
     }
 
-    const activeVariants = await DesignVariant.getByDesignId(design.id);
-    let chosenVariant = null;
+    let downloadFiles = [];
+    if (db.isConnected()) {
+      downloadFiles = await db.query(
+        "SELECT id, format_label, label, format_group, file_format, file_name, original_name " +
+        "FROM design_files " +
+        "WHERE design_id = ? AND file_kind != 'image' AND is_preview = 0 " +
+        "ORDER BY sort_order ASC, id ASC",
+        [design.id]
+      ) || [];
+    }
 
-    if (activeVariants && activeVariants.length > 0) {
-      if (!variant_id) {
-        const errMsg = 'Please select a file / machine type before adding to cart.';
+    let chosenFile = null;
+
+    if (downloadFiles.length >= 2) {
+      if (!targetFileId) {
+        const errMsg = 'Please select a file format before adding to cart.';
         if (req.xhr || req.headers.accept?.includes('json')) {
           return res.status(400).json({ success: false, message: errMsg });
         }
@@ -63,9 +75,9 @@ exports.addToCart = async (req, res, next) => {
         return res.redirect(`/design/${design.slug}`);
       }
 
-      chosenVariant = activeVariants.find(v => String(v.id) === String(variant_id));
-      if (!chosenVariant) {
-        const errMsg = 'Selected file / machine type is invalid or unavailable.';
+      chosenFile = downloadFiles.find(f => String(f.id) === String(targetFileId));
+      if (!chosenFile) {
+        const errMsg = 'Selected file format is invalid or unavailable.';
         if (req.xhr || req.headers.accept?.includes('json')) {
           return res.status(400).json({ success: false, message: errMsg });
         }
@@ -74,7 +86,7 @@ exports.addToCart = async (req, res, next) => {
       }
 
       if (userId) {
-        const alreadyBought = await Order.hasUserPurchasedVariant(userId, design.id, chosenVariant.id);
+        const alreadyBought = await Order.hasUserPurchasedFile(userId, design.id, chosenFile.id);
         if (alreadyBought) {
           const errMsg = 'You Have Already Purchased This Design. Please Select Some Other File.';
           if (req.xhr || req.headers.accept?.includes('json')) {
@@ -96,11 +108,16 @@ exports.addToCart = async (req, res, next) => {
           return res.redirect(`/design/${design.slug}`);
         }
       }
+      if (downloadFiles.length === 1) {
+        chosenFile = downloadFiles[0];
+      }
     }
 
-    await Cart.addItem(userId, req.session.cartSessionId, design_id, chosenVariant ? chosenVariant.id : null);
+    const assignedFileId = chosenFile ? chosenFile.id : (targetFileId ? parseInt(targetFileId, 10) : null);
+    await Cart.addItem(userId, req.session.cartSessionId, design_id, assignedFileId);
 
-    const displayName = chosenVariant ? `${design.title} (${chosenVariant.variant_name})` : design.title;
+    const fmtLabel = chosenFile ? (chosenFile.format_label || chosenFile.label || chosenFile.file_format) : null;
+    const displayName = fmtLabel ? `${design.title} (${fmtLabel.trim()})` : design.title;
 
     if (req.xhr || req.headers.accept?.includes('json')) {
       const updatedCart = await Cart.getCart(userId, req.session.cartSessionId);
@@ -121,7 +138,7 @@ exports.addToCart = async (req, res, next) => {
 exports.buyNow = async (req, res, next) => {
   try {
     const design_id = (req.body && req.body.design_id) || (req.query && req.query.design_id);
-    const variant_id = (req.body && req.body.variant_id) || (req.query && req.query.variant_id);
+    const targetFileId = (req.body && (req.body.selected_file_id || req.body.variant_id)) || (req.query && (req.query.selected_file_id || req.query.variant_id));
     const userId = req.user ? req.user.id : null;
 
     if (!design_id) {
@@ -135,23 +152,33 @@ exports.buyNow = async (req, res, next) => {
       return res.redirect('/designs');
     }
 
-    const activeVariants = await DesignVariant.getByDesignId(design.id);
-    let chosenVariant = null;
+    let downloadFiles = [];
+    if (db.isConnected()) {
+      downloadFiles = await db.query(
+        "SELECT id, format_label, label, format_group, file_format, file_name, original_name " +
+        "FROM design_files " +
+        "WHERE design_id = ? AND file_kind != 'image' AND is_preview = 0 " +
+        "ORDER BY sort_order ASC, id ASC",
+        [design.id]
+      ) || [];
+    }
 
-    if (activeVariants && activeVariants.length > 0) {
-      if (!variant_id) {
-        req.flash('error', 'Please select a file / machine type before proceeding.');
+    let chosenFile = null;
+
+    if (downloadFiles.length >= 2) {
+      if (!targetFileId) {
+        req.flash('error', 'Please select a file format before proceeding.');
         return res.redirect(`/design/${design.slug}`);
       }
 
-      chosenVariant = activeVariants.find(v => String(v.id) === String(variant_id));
-      if (!chosenVariant) {
-        req.flash('error', 'Selected file / machine type is invalid or unavailable.');
+      chosenFile = downloadFiles.find(f => String(f.id) === String(targetFileId));
+      if (!chosenFile) {
+        req.flash('error', 'Selected file format is invalid or unavailable.');
         return res.redirect(`/design/${design.slug}`);
       }
 
       if (userId) {
-        const alreadyBought = await Order.hasUserPurchasedVariant(userId, design.id, chosenVariant.id);
+        const alreadyBought = await Order.hasUserPurchasedFile(userId, design.id, chosenFile.id);
         if (alreadyBought) {
           req.flash('error', 'You Have Already Purchased This Design. Please Select Some Other File.');
           return res.redirect(`/design/${design.slug}`);
@@ -165,13 +192,17 @@ exports.buyNow = async (req, res, next) => {
           return res.redirect(`/design/${design.slug}`);
         }
       }
+      if (downloadFiles.length === 1) {
+        chosenFile = downloadFiles[0];
+      }
     }
 
     if (req.session && !req.session.cartSessionId) {
       req.session.cartSessionId = 'sess_' + Math.random().toString(36).substring(2, 15) + Date.now().toString(36);
     }
 
-    await Cart.addItem(userId, req.session ? req.session.cartSessionId : null, design_id, chosenVariant ? chosenVariant.id : null);
+    const assignedFileId = chosenFile ? chosenFile.id : (targetFileId ? parseInt(targetFileId, 10) : null);
+    await Cart.addItem(userId, req.session ? req.session.cartSessionId : null, design_id, assignedFileId);
     res.redirect('/checkout');
   } catch (err) {
     console.error('[Buy Now Error]:', err.message || err);
@@ -181,10 +212,11 @@ exports.buyNow = async (req, res, next) => {
 
 exports.removeFromCart = async (req, res, next) => {
   try {
-    const { design_id, variant_id } = req.body;
+    const { design_id, selected_file_id, variant_id } = req.body;
+    const targetFileId = selected_file_id || variant_id || null;
     const userId = req.user ? req.user.id : null;
 
-    await Cart.removeItem(userId, req.session.cartSessionId, design_id, variant_id || null);
+    await Cart.removeItem(userId, req.session.cartSessionId, design_id, targetFileId);
 
     req.flash('info', 'Item removed from cart.');
     res.redirect('/cart');

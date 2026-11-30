@@ -550,13 +550,16 @@ exports.postCreate = async (req, res, next) => {
             }
 
             if (existing.length === 0) {
+              const defaultFmtLabel = sf.format_label || sf.label || fmt;
               logDesignFileInsert('POST /admin/designs/create (postCreate)', designId, { original_name: orig, file_size: sf.file_size, checksum_sha256: chk });
               await db.query(
-                `INSERT INTO design_files (design_id, file_kind, label, original_name, storage_key, mime_type, file_name, file_path, file_format, file_size, checksum_sha256, sort_order, is_primary_preview, is_preview)
-                 VALUES (?, 'machine', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)`,
+                `INSERT INTO design_files (design_id, file_kind, label, format_label, format_group, original_name, storage_key, mime_type, file_name, file_path, file_format, file_size, checksum_sha256, sort_order, is_primary_preview, is_preview)
+                 VALUES (?, 'machine', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)`,
                 [
                   designId,
-                  sf.label || null,
+                  defaultFmtLabel,
+                  defaultFmtLabel,
+                  sf.format_group || null,
                   orig,
                   key,
                   sf.mime_type || 'application/octet-stream',
@@ -1007,10 +1010,12 @@ exports.postEdit = async (req, res, next) => {
           const sf = stagedFiles[idx];
           if (sf) {
             const fileId = sf.id || sf.file_id;
+            const fmtLbl = sf.format_label || sf.label || null;
+            const fmtGrp = sf.format_group || null;
             if (fileId && !String(fileId).startsWith('staged_')) {
               await db.query(
-                'UPDATE design_files SET label = COALESCE(?, label), sort_order = ? WHERE id = ? AND design_id = ?',
-                [sf.label || null, idx, fileId, id]
+                'UPDATE design_files SET label = COALESCE(?, label), format_label = COALESCE(?, format_label), format_group = COALESCE(?, format_group), sort_order = ? WHERE id = ? AND design_id = ?',
+                [fmtLbl, fmtLbl, fmtGrp, idx, fileId, id]
               );
             } else if (sf.checksum_sha256 || sf.storage_key) {
               const existing = await db.query(
@@ -1019,14 +1024,39 @@ exports.postEdit = async (req, res, next) => {
               );
               if (existing && existing.length > 0) {
                 await db.query(
-                  'UPDATE design_files SET label = COALESCE(?, label), sort_order = ? WHERE id = ?',
-                  [sf.label || null, idx, existing[0].id]
+                  'UPDATE design_files SET label = COALESCE(?, label), format_label = COALESCE(?, format_label), format_group = COALESCE(?, format_group), sort_order = ? WHERE id = ?',
+                  [fmtLbl, fmtLbl, fmtGrp, idx, existing[0].id]
                 );
               }
             }
           }
         }
       }
+    }
+
+    // Validation: When a design has 2+ machine download files, each must have a unique non-empty format_label
+    if (db.isConnected()) {
+      const machineFiles = await db.query(
+        'SELECT id, format_label, label, file_format, file_name FROM design_files WHERE design_id = ? AND file_kind != "image" AND is_preview = 0 ORDER BY sort_order ASC, id ASC',
+        [id]
+      );
+      if (machineFiles && machineFiles.length >= 2) {
+        const missingLabel = machineFiles.some(f => !(f.format_label || f.label || '').trim());
+        if (missingLabel) {
+          const errMsg = 'When a design has 2 or more download files, each file must have a Format / Type Label (e.g. DST, JEF USHA 450E).';
+          if (isAjax) return res.status(400).json({ success: false, message: errMsg });
+          req.flash('error', errMsg);
+          return res.redirect('back');
+        }
+        const lowerLabels = machineFiles.map(f => (f.format_label || f.label || '').trim().toLowerCase());
+        if (new Set(lowerLabels).size !== lowerLabels.length) {
+          const errMsg = 'Each download file must have a unique Format / Type Label within this design.';
+          if (isAjax) return res.status(400).json({ success: false, message: errMsg });
+          req.flash('error', errMsg);
+          return res.redirect('back');
+        }
+      }
+      await Design.syncDesignFormats(id);
     }
 
     // Handle uploaded preview images directly via multipart form (only if not already present)
@@ -4374,15 +4404,16 @@ exports.uploadDesignFileComplete = async (req, res) => {
           const nextOrder = sortRes && sortRes[0] ? sortRes[0].next_order : 0;
 
           logDesignFileInsert('POST /admin/api/designs/upload-complete (machine)', designId, { original_name: originalName, file_size: finalSize, checksum_sha256: checksum }, uploadId);
+          const defaultFormatLabel = label || fmtUpper;
           const insRes = await db.query(
-            `INSERT INTO design_files (design_id, file_kind, label, original_name, storage_key, mime_type, file_name, file_path, file_format, file_size, checksum_sha256, sort_order, is_primary_preview, is_preview)
-             VALUES (?, 'machine', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)`,
-            [designId, label, originalName, savedPath, mimeType, originalName, savedPath, fmtUpper, finalSize, checksum, nextOrder]
+            `INSERT INTO design_files (design_id, file_kind, label, format_label, original_name, storage_key, mime_type, file_name, file_path, file_format, file_size, checksum_sha256, sort_order, is_primary_preview, is_preview)
+             VALUES (?, 'machine', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)`,
+            [designId, defaultFormatLabel, defaultFormatLabel, originalName, savedPath, mimeType, originalName, savedPath, fmtUpper, finalSize, checksum, nextOrder]
           );
           fileRecord = { id: insRes.insertId };
         }
 
-        await Design.syncDesignFormats(designId);
+        const syncedFmts = await Design.syncDesignFormats(designId);
       }
 
       const resData = {
@@ -4391,7 +4422,9 @@ exports.uploadDesignFileComplete = async (req, res) => {
         file: {
           id: fileRecord ? fileRecord.id : (existingFileRecord ? existingFileRecord.id : null),
           original_name: originalName,
-          label: label || '',
+          label: label || fmtUpper,
+          format_label: label || fmtUpper,
+          format_group: '',
           storage_key: savedPath,
           file_format: fmtUpper,
           file_size: finalSize,
@@ -4411,15 +4444,29 @@ exports.uploadDesignFileComplete = async (req, res) => {
   }
 };
 
-// 3. Update file label
+// 3. Update file label & format type
 exports.updateFileLabel = async (req, res) => {
   try {
     const { designId, fileId } = req.params;
-    const label = (req.body.label || '').trim();
+    const format_label = (req.body.format_label !== undefined ? req.body.format_label : (req.body.label !== undefined ? req.body.label : '')).trim();
+    const format_group = req.body.format_group !== undefined ? req.body.format_group.trim() : null;
+
     if (db.isConnected()) {
-      await db.query('UPDATE design_files SET label = ? WHERE id = ? AND design_id = ?', [label, fileId, designId]);
+      if (format_group !== null) {
+        await db.query(
+          'UPDATE design_files SET format_label = ?, label = ?, format_group = ? WHERE id = ? AND design_id = ?',
+          [format_label, format_label, format_group, fileId, designId]
+        );
+      } else {
+        await db.query(
+          'UPDATE design_files SET format_label = ?, label = ? WHERE id = ? AND design_id = ?',
+          [format_label, format_label, fileId, designId]
+        );
+      }
+      const updatedFormats = await Design.syncDesignFormats(designId);
+      return res.json({ success: true, message: 'Format label updated successfully.', format_label, format_group, formats: updatedFormats });
     }
-    return res.json({ success: true, message: 'Label updated successfully.', label });
+    return res.json({ success: true, message: 'Label updated.', format_label, format_group });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -4432,6 +4479,7 @@ exports.reorderDesignFiles = async (req, res) => {
     const order = req.body.order; // Array of file IDs: [12, 15, 14]
     if (Array.isArray(order) && db.isConnected()) {
       await Design.reorderFiles(designId, order);
+      await Design.syncDesignFormats(designId);
     }
     return res.json({ success: true, message: 'Files reordered successfully.' });
   } catch (err) {

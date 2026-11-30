@@ -103,6 +103,9 @@
                   <form action="/cart/remove" method="POST">
                     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                     <input type="hidden" name="design_id" value="<%= item.design_id %>">
+                    <% if (item.selected_file_id) { %>
+                      <input type="hidden" name="selected_file_id" value="<%= item.selected_file_id %>">
+                    <% } %>
                     <% if (item.variant_id) { %>
                       <input type="hidden" name="variant_id" value="<%= item.variant_id %>">
                     <% } %>

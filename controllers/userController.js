@@ -76,7 +76,23 @@ exports.getDashboard = async (req, res, next) => {
     if (db.isConnected() && Array.isArray(purchasedDesigns)) {
       for (const item of purchasedDesigns) {
         const dId = item.design_id || item.id;
-        if (item.variant_id) {
+        if (item.selected_file_id) {
+          const fRows = await db.query(
+            "SELECT id, label, format_label, format_group, original_name, storage_key, mime_type, file_size, file_format, file_name, file_path, checksum_sha256 FROM design_files WHERE id = ? AND design_id = ?",
+            [item.selected_file_id, dId]
+          );
+          if (fRows && fRows.length > 0) {
+            const f = fRows[0];
+            const fmtLabel = (f.format_label || f.label || f.file_format || '').trim();
+            item.download_files = [f];
+            item.format_label = fmtLabel;
+            item.formats = fmtLabel || item.formats;
+            item.display_title = fmtLabel ? `${item.title} (${fmtLabel})` : item.title;
+          } else {
+            item.download_files = [];
+            item.display_title = item.title;
+          }
+        } else if (item.variant_id) {
           const vRows = await db.query(
             `SELECT dfv.id as variant_id, dfv.variant_name, dfv.original_name, dfv.storage_key, dfv.file_size, dfv.file_format,
                     df.id as file_id, df.label
@@ -102,7 +118,7 @@ exports.getDashboard = async (req, res, next) => {
           }
         } else {
           const files = await db.query(
-            "SELECT id, label, original_name, storage_key, mime_type, file_size, file_format, file_name, file_path, checksum_sha256 FROM design_files WHERE design_id = ? AND file_kind NOT IN ('image', 'preview') AND is_preview = 0 AND UPPER(COALESCE(file_format, '')) NOT IN ('PNG','JPG','JPEG','WEBP','SVG','AVIF','GIF') ORDER BY sort_order ASC, id ASC",
+            "SELECT id, label, format_label, format_group, original_name, storage_key, mime_type, file_size, file_format, file_name, file_path, checksum_sha256 FROM design_files WHERE design_id = ? AND file_kind NOT IN ('image', 'preview') AND is_preview = 0 AND UPPER(COALESCE(file_format, '')) NOT IN ('PNG','JPG','JPEG','WEBP','SVG','AVIF','GIF') ORDER BY sort_order ASC, id ASC",
             [dId]
           );
           item.download_files = filterDistinctFiles(files || []);
@@ -226,11 +242,50 @@ exports.getOrderDetail = async (req, res, next) => {
     if (db.isConnected() && Array.isArray(order.items)) {
       for (const item of order.items) {
         const dId = item.design_id || item.id;
-        const files = await db.query(
-          "SELECT id, label, original_name, storage_key, mime_type, file_size, file_format, file_name, file_path, checksum_sha256 FROM design_files WHERE design_id = ? AND file_kind NOT IN ('image', 'preview') AND is_preview = 0 AND UPPER(COALESCE(file_format, '')) NOT IN ('PNG','JPG','JPEG','WEBP','SVG','AVIF','GIF') ORDER BY sort_order ASC, id ASC",
-          [dId]
-        );
-        item.download_files = filterDistinctFiles(files || []);
+        if (item.selected_file_id) {
+          const fRows = await db.query(
+            "SELECT id, label, format_label, format_group, original_name, storage_key, mime_type, file_size, file_format, file_name, file_path, checksum_sha256 FROM design_files WHERE id = ? AND design_id = ?",
+            [item.selected_file_id, dId]
+          );
+          if (fRows && fRows.length > 0) {
+            const f = fRows[0];
+            const fmtLabel = (f.format_label || f.label || f.file_format || '').trim();
+            item.download_files = [f];
+            item.format_label = fmtLabel;
+            item.display_title = fmtLabel ? `${item.title} (${fmtLabel})` : item.title;
+          } else {
+            item.download_files = [];
+          }
+        } else if (item.variant_id) {
+          const vRows = await db.query(
+            `SELECT dfv.id as variant_id, dfv.variant_name, dfv.original_name, dfv.storage_key, dfv.file_size, dfv.file_format,
+                    df.id as file_id, df.label
+             FROM design_file_variants dfv
+             LEFT JOIN design_files df ON dfv.file_id = df.id
+             WHERE dfv.id = ?`,
+            [item.variant_id]
+          );
+          if (vRows && vRows.length > 0) {
+            const v = vRows[0];
+            item.download_files = [{
+              id: v.file_id || v.variant_id,
+              label: v.variant_name,
+              original_name: v.original_name || `${v.variant_name}.${v.file_format || 'DST'}`,
+              file_format: v.file_format || 'DST',
+              file_size: v.file_size || 0,
+              variant_id: v.variant_id
+            }];
+            item.display_title = `${item.title} - ${v.variant_name}`;
+          } else {
+            item.download_files = [];
+          }
+        } else {
+          const files = await db.query(
+            "SELECT id, label, format_label, format_group, original_name, storage_key, mime_type, file_size, file_format, file_name, file_path, checksum_sha256 FROM design_files WHERE design_id = ? AND file_kind NOT IN ('image', 'preview') AND is_preview = 0 AND UPPER(COALESCE(file_format, '')) NOT IN ('PNG','JPG','JPEG','WEBP','SVG','AVIF','GIF') ORDER BY sort_order ASC, id ASC",
+            [dId]
+          );
+          item.download_files = filterDistinctFiles(files || []);
+        }
       }
     }
 
@@ -272,24 +327,38 @@ function verifyDownloadToken(userId, fileOrDesignId, tokenStr) {
   }
 }
 
-async function authorizeDownload(req, designId) {
+async function authorizeDownload(req, designId, fileId = null) {
   if (req.user) {
     if (req.user.role === 'admin') {
       return { authorized: true, isAdmin: true, userId: req.user.id };
     }
-    const hasPurchased = await Order.hasUserPurchasedDesign(req.user.id, designId);
-    if (hasPurchased) {
-      return { authorized: true, isAdmin: false, userId: req.user.id };
+    if (fileId) {
+      const hasPurchasedFile = await Order.hasUserPurchasedFile(req.user.id, designId, fileId);
+      if (hasPurchasedFile) {
+        return { authorized: true, isAdmin: false, userId: req.user.id };
+      }
+    } else {
+      const hasPurchased = await Order.hasUserPurchasedDesign(req.user.id, designId);
+      if (hasPurchased) {
+        return { authorized: true, isAdmin: false, userId: req.user.id };
+      }
     }
   }
 
   // Check short-lived signed token in query string (?token=...&uid=...)
   if (req.query && req.query.token && req.query.uid) {
     const uid = parseInt(req.query.uid, 10);
-    if (!isNaN(uid) && verifyDownloadToken(uid, designId, req.query.token)) {
-      const hasPurchased = await Order.hasUserPurchasedDesign(uid, designId);
-      if (hasPurchased) {
-        return { authorized: true, isAdmin: false, userId: uid };
+    if (!isNaN(uid) && verifyDownloadToken(uid, fileId || designId, req.query.token)) {
+      if (fileId) {
+        const hasPurchasedFile = await Order.hasUserPurchasedFile(uid, designId, fileId);
+        if (hasPurchasedFile) {
+          return { authorized: true, isAdmin: false, userId: uid };
+        }
+      } else {
+        const hasPurchased = await Order.hasUserPurchasedDesign(uid, designId);
+        if (hasPurchased) {
+          return { authorized: true, isAdmin: false, userId: uid };
+        }
       }
     }
   }
@@ -365,7 +434,7 @@ exports.downloadSingleFile = async (req, res, next) => {
     }
 
     // Verify ownership
-    const auth = await authorizeDownload(req, fileRow.design_id);
+    const auth = await authorizeDownload(req, fileRow.design_id, fileId);
     if (!auth.authorized) {
       if (isApi) return res.status(403).json({ success: false, message: 'You have not purchased this design.' });
       req.flash('error', 'You must purchase this design before downloading its files.');
@@ -484,6 +553,95 @@ exports.downloadDesignAllZip = async (req, res, next) => {
       return res.redirect('/user/dashboard');
     }
 
+    // Check if a specific format file or variant was requested or purchased by this user
+    let targetFileId = (req.query.file_id || req.query.selected_file_id) ? parseInt(req.query.file_id || req.query.selected_file_id, 10) : null;
+    if (!targetFileId && auth.userId && !auth.isAdmin) {
+      const purchasedFileRows = await db.query(
+        `SELECT oi.selected_file_id
+         FROM orders o
+         JOIN order_items oi ON o.id = oi.order_id
+         WHERE o.user_id = ? AND oi.design_id = ? AND oi.selected_file_id IS NOT NULL AND (o.status = 'completed' OR LOWER(o.status) = 'paid')
+         ORDER BY o.id DESC LIMIT 1`,
+        [auth.userId, targetDesignId]
+      );
+      if (purchasedFileRows && purchasedFileRows[0] && purchasedFileRows[0].selected_file_id) {
+        targetFileId = purchasedFileRows[0].selected_file_id;
+      }
+    }
+
+    if (targetFileId) {
+      const [fileRow] = await db.query(
+        "SELECT df.*, d.title AS design_title, d.sku AS design_sku FROM design_files df JOIN designs d ON df.design_id = d.id WHERE df.id = ? AND df.design_id = ? LIMIT 1",
+        [targetFileId, targetDesignId]
+      );
+      if (fileRow) {
+        const fullPath = resolveFilePath(fileRow.storage_key || fileRow.file_path);
+        if (fullPath && fs.existsSync(fullPath)) {
+          if (!auth.isAdmin) {
+            const limitCheck = await checkFileDownloadLimit(auth.userId, targetFileId);
+            if (!limitCheck.allowed) {
+              const msg = `You have reached the maximum download limit (${limitCheck.limit}) for this file. Please contact support if you need assistance.`;
+              if (isApi) return res.status(429).json({ success: false, message: msg });
+              req.flash('error', msg);
+              return res.redirect('/user/dashboard');
+            }
+          }
+
+          const stat = fs.statSync(fullPath);
+          const downloadFileName = fileRow.original_name || fileRow.file_name || path.basename(fullPath);
+          const mimeType = fileRow.mime_type || 'application/octet-stream';
+
+          await recordDownloadLog({
+            userId: auth.userId,
+            designId: targetDesignId,
+            fileId: targetFileId,
+            req,
+            isAdmin: auth.isAdmin
+          });
+
+          const range = req.headers.range;
+          if (range) {
+            const parts = range.replace(/bytes=/, '').split('-');
+            const start = parseInt(parts[0], 10);
+            const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1;
+
+            if (start >= stat.size || end >= stat.size) {
+              res.setHeader('Content-Range', `bytes */${stat.size}`);
+              return res.status(416).end();
+            }
+
+            const chunkSize = (end - start) + 1;
+            const fileStream = fs.createReadStream(fullPath, { start, end });
+
+            res.writeHead(206, {
+              'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+              'Accept-Ranges': 'bytes',
+              'Content-Length': chunkSize,
+              'Content-Type': mimeType,
+              'Cache-Control': 'no-transform, private, no-cache',
+              'Content-Encoding': 'identity',
+              'Content-Disposition': `attachment; filename="${downloadFileName}"; filename*=UTF-8''${encodeURIComponent(downloadFileName)}`
+            });
+            return fileStream.pipe(res);
+          }
+
+          res.setHeader('Content-Type', mimeType);
+          res.setHeader('Content-Length', stat.size);
+          res.setHeader('Accept-Ranges', 'bytes');
+          res.setHeader('Cache-Control', 'no-transform, private, no-cache');
+          res.setHeader('Content-Encoding', 'identity');
+          res.setHeader('Content-Disposition', `attachment; filename="${downloadFileName}"; filename*=UTF-8''${encodeURIComponent(downloadFileName)}`);
+
+          const stream = fs.createReadStream(fullPath);
+          stream.on('error', (err) => {
+            console.error('Single file stream error in downloadDesignAllZip:', err);
+            if (!res.headersSent) res.status(500).end();
+          });
+          return stream.pipe(res);
+        }
+      }
+    }
+
     // Check if a specific variant was requested or purchased by this user
     let targetVariantId = req.query.variant_id ? parseInt(req.query.variant_id, 10) : null;
     if (!targetVariantId && auth.userId) {
@@ -558,47 +716,76 @@ exports.downloadDesignAllZip = async (req, res, next) => {
     const cleanFileName = (design.sku ? `${design.sku}_${rawTitle}` : rawTitle).replace(/[/\\?%*:|"<>]/g, '_').trim();
     const zipFileName = `${cleanFileName}.zip`;
 
-    // Fast-path: If design has exactly 1 file and it's already a valid ZIP archive on disk
+    // Fast-path: If design has exactly 1 file and it's already a valid ZIP archive on disk (or single machine file)
     if (machineFiles.length === 1 && machineFiles[0].storage_key) {
       const singlePath = resolveFilePath(machineFiles[0].storage_key || machineFiles[0].file_path);
-      if (singlePath && fs.existsSync(singlePath) && path.extname(singlePath).toLowerCase() === '.zip') {
-        try {
-          const zip = new AdmZip(singlePath);
-          const entries = zip.getEntries();
-          let hasJunk = false;
-          for (const e of entries) {
-            if (isJunkOrIgnoredFile(e.entryName)) {
-              hasJunk = true;
-              zip.deleteFile(e);
+      if (singlePath && fs.existsSync(singlePath)) {
+        if (path.extname(singlePath).toLowerCase() === '.zip') {
+          try {
+            const zip = new AdmZip(singlePath);
+            const entries = zip.getEntries();
+            let hasJunk = false;
+            for (const e of entries) {
+              if (isJunkOrIgnoredFile(e.entryName)) {
+                hasJunk = true;
+                zip.deleteFile(e);
+              }
             }
+            if (hasJunk) {
+              const cleanBuf = zip.toBuffer();
+              res.setHeader('Content-Type', 'application/zip');
+              res.setHeader('Content-Disposition', `attachment; filename="${zipFileName}"; filename*=UTF-8''${encodeURIComponent(zipFileName)}`);
+              res.setHeader('Content-Length', cleanBuf.length);
+              res.setHeader('Cache-Control', 'no-transform, private, no-cache');
+              await recordDownloadLog({
+                userId: auth.userId,
+                designId: targetDesignId,
+                fileId: machineFiles[0].id,
+                req,
+                isAdmin: auth.isAdmin
+              });
+              return res.end(cleanBuf);
+            }
+          } catch (zErr) {
+            console.warn('[ZIP Inspection Warning]:', zErr.message);
           }
-          if (hasJunk) {
-            const cleanBuf = zip.toBuffer();
-            res.setHeader('Content-Type', 'application/zip');
-            res.setHeader('Content-Disposition', `attachment; filename="${zipFileName}"; filename*=UTF-8''${encodeURIComponent(zipFileName)}`);
-            res.setHeader('Content-Length', cleanBuf.length);
-            res.setHeader('Cache-Control', 'no-transform, private, no-cache');
-            await recordDownloadLog({
-              userId: auth.userId,
-              designId: targetDesignId,
-              fileId: machineFiles[0].id,
-              req,
-              isAdmin: auth.isAdmin
-            });
-            return res.end(cleanBuf);
-          }
-        } catch (zErr) {
-          console.warn('[ZIP Inspection Warning]:', zErr.message);
-        }
 
-        await recordDownloadLog({
-          userId: auth.userId,
-          designId: targetDesignId,
-          fileId: machineFiles[0].id,
-          req,
-          isAdmin: auth.isAdmin
-        });
-        return res.download(singlePath, zipFileName);
+          await recordDownloadLog({
+            userId: auth.userId,
+            designId: targetDesignId,
+            fileId: machineFiles[0].id,
+            req,
+            isAdmin: auth.isAdmin
+          });
+          return res.download(singlePath, zipFileName);
+        } else {
+          // Serve single machine file directly with original bytes, filename, and proper headers
+          const dlName = machineFiles[0].original_name || machineFiles[0].file_name || path.basename(singlePath);
+          const stat = fs.statSync(singlePath);
+          const mimeType = machineFiles[0].mime_type || 'application/octet-stream';
+
+          await recordDownloadLog({
+            userId: auth.userId,
+            designId: targetDesignId,
+            fileId: machineFiles[0].id,
+            req,
+            isAdmin: auth.isAdmin
+          });
+
+          res.setHeader('Content-Type', mimeType);
+          res.setHeader('Content-Length', stat.size);
+          res.setHeader('Accept-Ranges', 'bytes');
+          res.setHeader('Cache-Control', 'no-transform, private, no-cache');
+          res.setHeader('Content-Encoding', 'identity');
+          res.setHeader('Content-Disposition', `attachment; filename="${dlName}"; filename*=UTF-8''${encodeURIComponent(dlName)}`);
+
+          const stream = fs.createReadStream(singlePath);
+          stream.on('error', (err) => {
+            console.error('Single file stream error in fast-path:', err);
+            if (!res.headersSent) res.status(500).end();
+          });
+          return stream.pipe(res);
+        }
       }
     }
 
@@ -730,7 +917,22 @@ exports.downloadOrderAllZip = async (req, res, next) => {
       const dId = item.design_id || item.id;
       const cleanDesignDir = `${item.sku || `AED-${dId}`}_${(item.title || 'Design').replace(/[/\\?%*:|"<>]/g, '_').trim()}`;
 
-      if (item.variant_id) {
+      if (item.selected_file_id) {
+        const [fileRow] = await db.query(
+          "SELECT * FROM design_files WHERE id = ? AND design_id = ?",
+          [item.selected_file_id, dId]
+        );
+        if (fileRow) {
+          const full = resolveFilePath(fileRow.storage_key || fileRow.file_path);
+          if (full && fs.existsSync(full)) {
+            const entryName = fileRow.original_name || fileRow.file_name || path.basename(full);
+            if (!isJunkOrIgnoredFile(entryName)) {
+              archive.file(full, { name: `${cleanDesignDir}/${entryName}` });
+              totalFilesInOrder++;
+            }
+          }
+        }
+      } else if (item.variant_id) {
         const [variantRow] = await db.query(
           `SELECT dfv.*, df.storage_key as df_storage_key, df.file_path as df_file_path, df.file_name as df_file_name, df.original_name as df_original_name
            FROM design_file_variants dfv

@@ -246,11 +246,12 @@ class Design {
 
             try {
               const mFiles = await db.query(
-                'SELECT file_format, file_name FROM design_files WHERE design_id = ? AND is_preview = 0 AND UPPER(file_format) IN ("DST","PES","JEF","EXP")',
+                'SELECT format_label, label, file_format, file_name FROM design_files WHERE design_id = ? AND file_kind != "image" AND is_preview = 0 ORDER BY sort_order ASC, id ASC',
                 [d.id]
               );
               if (mFiles && mFiles.length > 0) {
-                d.formats = [...new Set(mFiles.map(f => (f.file_format || f.file_name.split('.').pop() || '').toUpperCase()).filter(Boolean))].join(', ');
+                const distinctLabels = [...new Set(mFiles.map(f => (f.format_label || f.label || f.file_format || (f.file_name ? f.file_name.split('.').pop() : '') || '').trim()).filter(Boolean))];
+                d.formats = distinctLabels.length > 0 ? distinctLabels.join(', ') : (d.formats || '');
               } else {
                 d.formats = d.formats || '';
               }
@@ -368,40 +369,51 @@ class Design {
   }
 
   static async syncDesignFormats(designId) {
-    if (!db.isConnected()) return;
-    const files = await db.query('SELECT file_format, file_name, file_path, is_preview FROM design_files WHERE design_id = ? AND is_preview = 0', [designId]);
+    if (!db.isConnected()) return '';
+    const files = await db.query(
+      'SELECT id, format_label, label, file_format, file_name, file_path, is_preview FROM design_files WHERE design_id = ? AND file_kind != "image" AND is_preview = 0 ORDER BY sort_order ASC, id ASC',
+      [designId]
+    );
     if (!files || files.length === 0) {
-      return;
+      return '';
     }
 
-    let detected = [];
-    const zipFile = files.find(f => (f.file_format || '').toUpperCase() === 'ZIP' || (f.file_name || '').toLowerCase().endsWith('.zip'));
-    if (zipFile && zipFile.file_path) {
-      const fullPath = storage.resolveFilePath(zipFile.file_path);
-      if (fullPath && fs.existsSync(fullPath)) {
-        try {
-          const zip = new AdmZip(fullPath);
-          const entries = zip.getEntries();
-          const machineEntries = entries.filter(e => {
-            if (e.isDirectory) return false;
-            const ext = path.extname(e.entryName).toLowerCase().replace('.', '').toUpperCase();
-            return ['DST', 'PES', 'JEF', 'EXP'].includes(ext);
-          });
-          if (machineEntries.length > 0) {
-            detected = [...new Set(machineEntries.map(e => path.extname(e.entryName).toLowerCase().replace('.', '').toUpperCase()))];
-          }
-        } catch (e) {}
+    // 1. Prefer explicit admin format_labels or labels
+    const rawLabels = files.map(f => (f.format_label || f.label || '').trim()).filter(Boolean);
+    let distinctLabels = [...new Set(rawLabels)];
+
+    // 2. If no explicit format labels, inspect ZIP contents or extensions
+    if (distinctLabels.length === 0) {
+      const zipFile = files.find(f => (f.file_format || '').toUpperCase() === 'ZIP' || (f.file_name || '').toLowerCase().endsWith('.zip'));
+      if (zipFile && zipFile.file_path) {
+        const fullPath = storage.resolveFilePath(zipFile.file_path);
+        if (fullPath && fs.existsSync(fullPath)) {
+          try {
+            const zip = new AdmZip(fullPath);
+            const entries = zip.getEntries();
+            const machineEntries = entries.filter(e => {
+              if (e.isDirectory) return false;
+              const ext = path.extname(e.entryName).toLowerCase().replace('.', '').toUpperCase();
+              return ['DST', 'PES', 'JEF', 'EXP'].includes(ext);
+            });
+            if (machineEntries.length > 0) {
+              distinctLabels = [...new Set(machineEntries.map(e => path.extname(e.entryName).toLowerCase().replace('.', '').toUpperCase()))];
+            }
+          } catch (e) {}
+        }
       }
     }
 
-    if (detected.length === 0) {
-      detected = [...new Set(files.map(f => (f.file_format || f.file_name.split('.').pop() || '').toUpperCase()))].filter(f => ['DST', 'PES', 'JEF', 'EXP'].includes(f) && f !== 'ZIP');
+    if (distinctLabels.length === 0) {
+      distinctLabels = [...new Set(files.map(f => (f.file_format || (f.file_name ? f.file_name.split('.').pop() : '') || '').toUpperCase()))].filter(f => f && f !== 'ZIP');
     }
 
-    if (detected.length > 0) {
-      const formatsStr = detected.join(', ');
+    if (distinctLabels.length > 0) {
+      const formatsStr = distinctLabels.join(', ');
       await db.query('UPDATE designs SET formats = ? WHERE id = ?', [formatsStr, designId]);
+      return formatsStr;
     }
+    return '';
   }
 
   static attachZipPackage(design) {
@@ -514,6 +526,12 @@ class Design {
     design.files_summary = parts.length > 0 ? `${parts.join(' + ')} (total ${totalMb} MB)` : '';
     design.total_files_count = downloadFiles.length;
     design.total_files_size_bytes = totalBytes;
+
+    const labels = downloadFiles.map(f => (f.format_label || f.label || '').trim()).filter(Boolean);
+    const distinctLabels = [...new Set(labels)];
+    if (distinctLabels.length > 0) {
+      design.formats = distinctLabels.join(', ');
+    }
     return design;
   }
 

@@ -313,15 +313,33 @@ exports.getDesignDetail = async (req, res, next) => {
     const userWishlist = req.user ? await Wishlist.getByUser(req.user.id) : [];
     const userWishlistDesignIds = (userWishlist || []).map(w => w.id || w.design_id || w.wishlist_id);
 
-    // Variants and machine usage guide
-    const variants = await DesignVariant.getByDesignId(design.id);
+    // Downloadable machine files from design_files table
+    let downloadFiles = [];
+    if (db.isConnected()) {
+      downloadFiles = await db.query(
+        "SELECT id, format_label, label, format_group, file_format, file_name, original_name, file_size, sort_order " +
+        "FROM design_files " +
+        "WHERE design_id = ? AND file_kind != 'image' AND is_preview = 0 " +
+        "ORDER BY sort_order ASC, id ASC",
+        [design.id]
+      ) || [];
+    }
+
+    // Available Formats built dynamically from distinct format_label values
+    const rawFmtLabels = downloadFiles.map(f => (f.format_label || f.label || f.file_format || (f.file_name ? f.file_name.split('.').pop() : '') || '').trim()).filter(Boolean);
+    const distinctFmtLabels = [...new Set(rawFmtLabels)];
+    if (distinctFmtLabels.length > 0) {
+      design.formats = distinctFmtLabels.join(', ');
+    }
+
+    let purchasedFileIds = [];
+    if (req.user) {
+      purchasedFileIds = await Order.getPurchasedFileIdsByUser(req.user.id, design.id);
+    }
+
+    // Machine usage guide
     const siteUsageGuideDefault = await Setting.get('file_usage_guide_default', 'BIG DST - RRR, HSW, UME, Ricoma, Fortever, WOW, SGK, Vidya, Single Head Machines | JEF - USHA 450E, 550E | SMALL DST - Brother V3SE, BP3600, Bernina B700, Pfaff');
     const fileUsageGuide = (design.file_usage_guide && design.file_usage_guide.trim()) ? design.file_usage_guide.trim() : siteUsageGuideDefault;
-
-    let purchasedVariantIds = [];
-    if (req.user) {
-      purchasedVariantIds = await Order.getPurchasedVariantIdsByUser(req.user.id, design.id);
-    }
 
     // Verify whether an authentic original file exists on disk
     try {
@@ -341,9 +359,11 @@ exports.getDesignDetail = async (req, res, next) => {
       hasPurchased,
       userPurchasedDesignIds,
       userWishlistDesignIds,
-      variants: variants || [],
+      downloadFiles: downloadFiles || [],
+      purchasedFileIds: purchasedFileIds || [],
+      variants: downloadFiles || [],
       fileUsageGuide,
-      purchasedVariantIds: purchasedVariantIds || []
+      purchasedVariantIds: purchasedFileIds || []
     });
   } catch (err) {
     next(err);

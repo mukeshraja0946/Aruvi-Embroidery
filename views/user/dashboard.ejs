@@ -1189,7 +1189,7 @@
                     <% if (item.download_files && item.download_files.length > 0) { %>
                       <div class="dash-files-list-box">
                         <div class="dash-files-list-header">
-                          <span><i class="fa-solid fa-folder-open" style="color: var(--dash-primary); margin-right: 4px;"></i> Files Included (<%= item.download_files.length %>)</span>
+                          <span><i class="fa-solid fa-folder-open" style="color: var(--dash-primary); margin-right: 4px;"></i> <%= item.selected_file_id ? 'Selected File' : 'Files Included' %> (<%= item.download_files.length %>)</span>
                           <span style="font-weight: normal; color: var(--dash-text-muted); font-size: 0.72rem;">Individual Downloads</span>
                         </div>
                         <div class="dash-file-rows-wrap">
@@ -1197,7 +1197,7 @@
                             <%
                               const fname = f.original_name || f.file_name || 'File';
                               const ext = (f.file_format || fname.split('.').pop() || 'FILE').toUpperCase();
-                              const displayLabel = f.label || fname;
+                              const displayLabel = f.format_label || f.label || fname;
                               const sz = f.file_size ? (f.file_size > 1048576 ? (f.file_size / 1048576).toFixed(1) + ' MB' : Math.round(f.file_size / 1024) + ' KB') : '';
                             %>
                             <div class="dash-file-row">
@@ -1221,7 +1221,14 @@
 
                     <!-- Download Button -->
                     <div>
-                      <% if (item.variant_id) { %>
+                      <% if (item.selected_file_id) { %>
+                        <a href="/user/download/file/<%= item.selected_file_id %>" download class="dash-download-btn">
+                          <i class="fa-solid fa-download"></i> Download <%= item.format_label || 'Machine File' %>
+                        </a>
+                        <div class="dash-file-count-subtitle">
+                          Single file download for <%= item.format_label || 'selected format' %>
+                        </div>
+                      <% } else if (item.variant_id) { %>
                         <a href="/user/download/<%= item.design_id || item.id %>/all?variant_id=<%= item.variant_id %>" download class="dash-download-btn">
                           <i class="fa-solid fa-download"></i> Download <%= item.variant_name || 'Machine File' %>
                         </a>
