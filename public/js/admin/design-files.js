@@ -237,13 +237,16 @@
     tr.className = 'download-file-row';
     tr.dataset.fileId = fileId;
     tr.style.borderBottom = '1px solid #F1E9E0';
+    const rawInitLabel = (fileInfo.format_label || fileInfo.label || '').trim();
+    const cleanInitLabel = (rawInitLabel && rawInitLabel.toUpperCase() !== 'ZIP' && rawInitLabel.toUpperCase() !== 'RAR') ? rawInitLabel : '';
+
     tr.innerHTML = `
       <td style="padding: 10px; font-weight: 600; color: var(--admin-text-dark); max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
         <i class="fa-solid fa-file-zipper" style="color: var(--admin-primary); margin-right: 6px;"></i>
         <span title="${dispName}">${dispName}</span>
       </td>
       <td style="padding: 10px;">
-        <input type="text" class="form-control-custom file-format-label-input" value="${fileInfo.format_label || fileInfo.label || ''}" placeholder="e.g. DST, JEF USHA 450E" style="height: 32px; font-size: 0.8rem; padding: 0 8px;" data-file-id="${fileId}">
+        <input type="text" class="form-control-custom file-format-label-input" value="${cleanInitLabel}" placeholder="e.g. DST, JEF USHA 450E" style="height: 32px; font-size: 0.8rem; padding: 0 8px;" data-file-id="${fileId}">
       </td>
       <td style="padding: 10px;">
         <input type="text" class="form-control-custom file-format-group-input" value="${fileInfo.format_group || ''}" placeholder="e.g. JEF" style="height: 32px; font-size: 0.8rem; padding: 0 8px;" data-file-id="${fileId}">
@@ -544,31 +547,71 @@
     if (designForm) {
       designForm.addEventListener('submit', function (e) {
         const rows = Array.from(document.querySelectorAll('#downloadFilesTableBody .download-file-row'));
+        const inlineErrorEl = document.getElementById('formatLabelInlineError');
+        if (inlineErrorEl) inlineErrorEl.remove();
+
+        rows.forEach(r => {
+          const inp = r.querySelector('.file-format-label-input');
+          if (inp) {
+            inp.style.border = '';
+            inp.style.backgroundColor = '';
+          }
+        });
+
         if (rows.length >= 2) {
           const seenLabels = new Set();
           for (let i = 0; i < rows.length; i++) {
             const row = rows[i];
             const lblIn = row.querySelector('.file-format-label-input');
             const val = lblIn ? lblIn.value.trim() : '';
-            if (!val) {
+            const isGeneric = (val.toUpperCase() === 'ZIP' || val.toUpperCase() === 'RAR');
+
+            if (!val || isGeneric) {
               e.preventDefault();
               e.stopPropagation();
-              alert(`When a design has 2 or more download files, each file must have a Format / Type Label (e.g. DST, JEF USHA 450E). Please fill in row #${i + 1}.`);
+              const errMsg = "Please label each file's format, e.g. DST, JEF USHA 450E";
+              
               if (lblIn) {
+                lblIn.style.border = '2px solid #D32F2F';
+                lblIn.style.backgroundColor = '#FFEBEE';
                 lblIn.focus();
                 lblIn.scrollIntoView({ behavior: 'smooth', block: 'center' });
               }
+
+              const table = document.getElementById('downloadFilesTable');
+              if (table && table.parentNode) {
+                const errDiv = document.createElement('div');
+                errDiv.id = 'formatLabelInlineError';
+                errDiv.style.cssText = 'background: #FFEBEE; border: 1.5px solid #EF5350; color: #C62828; padding: 10px 14px; border-radius: 8px; font-size: 0.84rem; font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; gap: 8px;';
+                errDiv.innerHTML = '<i class="fa-solid fa-circle-exclamation"></i> <span>' + errMsg + '</span>';
+                table.parentNode.insertBefore(errDiv, table);
+              }
+              alert(errMsg);
               return false;
             }
+
             const lower = val.toLowerCase();
             if (seenLabels.has(lower)) {
               e.preventDefault();
               e.stopPropagation();
-              alert(`Each download file must have a unique Format / Type Label. Duplicate label found: "${val}".`);
+              const errMsg = "Please label each file's format, e.g. DST, JEF USHA 450E (each label must be unique)";
+              
               if (lblIn) {
+                lblIn.style.border = '2px solid #D32F2F';
+                lblIn.style.backgroundColor = '#FFEBEE';
                 lblIn.focus();
                 lblIn.scrollIntoView({ behavior: 'smooth', block: 'center' });
               }
+
+              const table = document.getElementById('downloadFilesTable');
+              if (table && table.parentNode) {
+                const errDiv = document.createElement('div');
+                errDiv.id = 'formatLabelInlineError';
+                errDiv.style.cssText = 'background: #FFEBEE; border: 1.5px solid #EF5350; color: #C62828; padding: 10px 14px; border-radius: 8px; font-size: 0.84rem; font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; gap: 8px;';
+                errDiv.innerHTML = '<i class="fa-solid fa-circle-exclamation"></i> <span>' + errMsg + '</span>';
+                table.parentNode.insertBefore(errDiv, table);
+              }
+              alert(errMsg);
               return false;
             }
             seenLabels.add(lower);

@@ -2745,6 +2745,142 @@ exports.postCreateMissingCategory = async (req, res, next) => {
   }
 };
 
+/**
+ * GET /admin/tools/missing-format-labels
+ * Report listing all designs with 2+ files where any file has an empty or generic ("ZIP"/"RAR") format_label,
+ * with inline quick-editing capabilities.
+ */
+exports.getMissingFormatLabels = async (req, res, next) => {
+  try {
+    if (!db.isConnected()) {
+      req.flash('error', 'Database is not connected.');
+      return res.redirect('/admin');
+    }
+
+    const multiFileSql = `
+      SELECT d.id as design_id, d.title, d.sku, d.slug,
+             COUNT(df.id) as total_files,
+             SUM(CASE WHEN df.format_label IS NULL OR TRIM(df.format_label) = '' OR UPPER(TRIM(df.format_label)) IN ('ZIP', 'RAR') THEN 1 ELSE 0 END) as missing_count
+      FROM designs d
+      JOIN design_files df ON df.design_id = d.id AND df.is_preview = 0 AND df.file_kind != 'image'
+      GROUP BY d.id
+      HAVING total_files >= 2
+      ORDER BY missing_count DESC, d.id ASC
+    `;
+
+    const allMultiRows = await db.query(multiFileSql);
+    const needingRows = allMultiRows.filter(r => parseInt(r.missing_count, 10) > 0);
+    const fullyLabeledRows = allMultiRows.filter(r => parseInt(r.missing_count, 10) === 0);
+
+    const designsNeedingLabels = [];
+    for (const d of needingRows) {
+      const files = await db.query(
+        `SELECT id, design_id, file_name, original_name, file_format, label, format_label, format_group, file_size, sort_order
+         FROM design_files
+         WHERE design_id = ? AND is_preview = 0 AND file_kind != 'image'
+         ORDER BY sort_order ASC, id ASC`,
+        [d.design_id]
+      );
+      designsNeedingLabels.push({
+        ...d,
+        files: files || []
+      });
+    }
+
+    const completedDesigns = [];
+    for (const d of fullyLabeledRows) {
+      const files = await db.query(
+        `SELECT id, design_id, file_name, original_name, file_format, label, format_label, format_group, file_size, sort_order
+         FROM design_files
+         WHERE design_id = ? AND is_preview = 0 AND file_kind != 'image'
+         ORDER BY sort_order ASC, id ASC`,
+        [d.design_id]
+      );
+      completedDesigns.push({
+        ...d,
+        files: files || []
+      });
+    }
+
+    res.render('admin/tools/missing-format-labels', {
+      title: 'Missing Format Labels Audit & Quick Editor | Admin',
+      designsNeedingLabels,
+      completedDesigns,
+      totalMultiFileDesigns: allMultiRows.length,
+      needingCount: needingRows.length,
+      completedCount: fullyLabeledRows.length,
+      csrfToken: (req.csrfToken && typeof req.csrfToken === 'function') ? req.csrfToken() : '',
+      flash: req.flash ? {
+        success: req.flash('success'),
+        error: req.flash('error')
+      } : { success: [], error: [] }
+    });
+  } catch (err) {
+    console.error('getMissingFormatLabels error:', err);
+    next(err);
+  }
+};
+
+/**
+ * POST /admin/tools/missing-format-labels/update
+ * Inline AJAX update for format labels and format groups for a design's files.
+ */
+exports.postUpdateFormatLabelsBatch = async (req, res, next) => {
+  try {
+    const { designId, updates } = req.body;
+    if (!designId || !Array.isArray(updates) || updates.length === 0) {
+      return res.status(400).json({ success: false, message: 'Invalid payload: designId and updates array required.' });
+    }
+
+    if (!db.isConnected()) {
+      return res.status(500).json({ success: false, message: 'Database is not connected.' });
+    }
+
+    // Validate that each label is non-empty and not generic 'ZIP'/'RAR'
+    for (let i = 0; i < updates.length; i++) {
+      const u = updates[i];
+      const lbl = (u.format_label || '').trim();
+      if (!lbl || lbl.toUpperCase() === 'ZIP' || lbl.toUpperCase() === 'RAR') {
+        return res.status(400).json({
+          success: false,
+          message: "Please label each file's format, e.g. DST, JEF USHA 450E"
+        });
+      }
+    }
+
+    // Validate uniqueness of labels within the design
+    const lowerLabels = updates.map(u => (u.format_label || '').trim().toLowerCase());
+    if (new Set(lowerLabels).size !== lowerLabels.length) {
+      return res.status(400).json({
+        success: false,
+        message: "Please label each file's format, e.g. DST, JEF USHA 450E (each label must be unique)"
+      });
+    }
+
+    // Update each file
+    for (const u of updates) {
+      const fLabel = (u.format_label || '').trim();
+      const fGroup = u.format_group ? u.format_group.trim() : null;
+      await db.query(
+        'UPDATE design_files SET format_label = ?, label = ?, format_group = ? WHERE id = ? AND design_id = ?',
+        [fLabel, fLabel, fGroup, u.fileId, designId]
+      );
+    }
+
+    // Sync formats string on designs table
+    const updatedFormats = await Design.syncDesignFormats(designId);
+
+    return res.json({
+      success: true,
+      message: 'Format labels saved successfully.',
+      formats: updatedFormats
+    });
+  } catch (err) {
+    console.error('postUpdateFormatLabelsBatch error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
 
 
 

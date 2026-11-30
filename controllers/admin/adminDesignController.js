@@ -531,6 +531,25 @@ exports.postCreate = async (req, res, next) => {
       if (typeof stagedFiles === 'string') {
         try { stagedFiles = JSON.parse(stagedFiles); } catch (_) { stagedFiles = []; }
       }
+      if (Array.isArray(stagedFiles) && stagedFiles.length >= 2) {
+        const missingOrGeneric = stagedFiles.some(sf => {
+          const l = (sf.format_label || sf.label || '').trim();
+          return !l || l.toUpperCase() === 'ZIP' || l.toUpperCase() === 'RAR';
+        });
+        if (missingOrGeneric) {
+          const errMsg = "Please label each file's format, e.g. DST, JEF USHA 450E";
+          if (isAjax) return res.status(400).json({ success: false, message: errMsg });
+          req.flash('error', errMsg);
+          return res.redirect('back');
+        }
+        const lowerList = stagedFiles.map(sf => (sf.format_label || sf.label || '').trim().toLowerCase());
+        if (new Set(lowerList).size !== lowerList.length) {
+          const errMsg = "Please label each file's format, e.g. DST, JEF USHA 450E (each label must be unique)";
+          if (isAjax) return res.status(400).json({ success: false, message: errMsg });
+          req.flash('error', errMsg);
+          return res.redirect('back');
+        }
+      }
       if (Array.isArray(stagedFiles)) {
         for (let idx = 0; idx < stagedFiles.length; idx++) {
           const sf = stagedFiles[idx];
@@ -1041,16 +1060,19 @@ exports.postEdit = async (req, res, next) => {
         [id]
       );
       if (machineFiles && machineFiles.length >= 2) {
-        const missingLabel = machineFiles.some(f => !(f.format_label || f.label || '').trim());
-        if (missingLabel) {
-          const errMsg = 'When a design has 2 or more download files, each file must have a Format / Type Label (e.g. DST, JEF USHA 450E).';
+        const invalidLabel = machineFiles.some(f => {
+          const lbl = (f.format_label || f.label || '').trim();
+          return !lbl || lbl.toUpperCase() === 'ZIP' || lbl.toUpperCase() === 'RAR';
+        });
+        if (invalidLabel) {
+          const errMsg = "Please label each file's format, e.g. DST, JEF USHA 450E";
           if (isAjax) return res.status(400).json({ success: false, message: errMsg });
           req.flash('error', errMsg);
           return res.redirect('back');
         }
         const lowerLabels = machineFiles.map(f => (f.format_label || f.label || '').trim().toLowerCase());
         if (new Set(lowerLabels).size !== lowerLabels.length) {
-          const errMsg = 'Each download file must have a unique Format / Type Label within this design.';
+          const errMsg = "Please label each file's format, e.g. DST, JEF USHA 450E (each label must be unique)";
           if (isAjax) return res.status(400).json({ success: false, message: errMsg });
           req.flash('error', errMsg);
           return res.redirect('back');
@@ -4404,7 +4426,7 @@ exports.uploadDesignFileComplete = async (req, res) => {
           const nextOrder = sortRes && sortRes[0] ? sortRes[0].next_order : 0;
 
           logDesignFileInsert('POST /admin/api/designs/upload-complete (machine)', designId, { original_name: originalName, file_size: finalSize, checksum_sha256: checksum }, uploadId);
-          const defaultFormatLabel = label || fmtUpper;
+          const defaultFormatLabel = label || (['ZIP', 'RAR'].includes(fmtUpper) ? null : fmtUpper);
           const insRes = await db.query(
             `INSERT INTO design_files (design_id, file_kind, label, format_label, original_name, storage_key, mime_type, file_name, file_path, file_format, file_size, checksum_sha256, sort_order, is_primary_preview, is_preview)
              VALUES (?, 'machine', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)`,
@@ -4416,14 +4438,15 @@ exports.uploadDesignFileComplete = async (req, res) => {
         const syncedFmts = await Design.syncDesignFormats(designId);
       }
 
+      const defaultFormatLabelForRes = label || (['ZIP', 'RAR'].includes(fmtUpper) ? '' : fmtUpper);
       const resData = {
         success: true,
         fileKind: 'machine',
         file: {
           id: fileRecord ? fileRecord.id : (existingFileRecord ? existingFileRecord.id : null),
           original_name: originalName,
-          label: label || fmtUpper,
-          format_label: label || fmtUpper,
+          label: defaultFormatLabelForRes,
+          format_label: defaultFormatLabelForRes,
           format_group: '',
           storage_key: savedPath,
           file_format: fmtUpper,

@@ -326,7 +326,19 @@ exports.getDesignDetail = async (req, res, next) => {
     }
 
     // Available Formats built dynamically from distinct format_label values
-    const rawFmtLabels = downloadFiles.map(f => (f.format_label || f.label || f.file_format || (f.file_name ? f.file_name.split('.').pop() : '') || '').trim()).filter(Boolean);
+    const rawFmtLabels = downloadFiles.map((f, idx) => {
+      const rawFmt = (f.format_label && f.format_label.trim()) || '';
+      const isGeneric = (rawFmt.toUpperCase() === 'ZIP' || rawFmt.toUpperCase() === 'RAR');
+      if (rawFmt && !isGeneric) return rawFmt;
+      const alt = (f.label && f.label.trim()) || '';
+      if (alt && alt.toUpperCase() !== 'ZIP' && alt.toUpperCase() !== 'RAR') return alt;
+      const rawName = (f.original_name || f.file_name || '').trim();
+      const base = rawName.replace(/\.[^/.]+$/, '').trim();
+      if (base) return base;
+      const ext = (f.file_format || (f.file_name ? f.file_name.split('.').pop() : '') || '').trim();
+      if (ext && ext.toUpperCase() !== 'ZIP' && ext.toUpperCase() !== 'RAR') return ext.toUpperCase();
+      return null;
+    }).filter(Boolean);
     const distinctFmtLabels = [...new Set(rawFmtLabels)];
     if (distinctFmtLabels.length > 0) {
       design.formats = distinctFmtLabels.join(', ');

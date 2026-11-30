@@ -328,5 +328,9 @@ router.post('/admin/tools/category-repair/apply', adminToolsController.postCateg
 router.post('/admin/tools/category-repair/undo/:backupFile', adminToolsController.postCategoryRepairUndo);
 router.post('/admin/tools/category-repair/create-missing', adminToolsController.postCreateMissingCategory);
 
+// Missing Format Labels Tool & Quick Editor
+router.get('/admin/tools/missing-format-labels', adminToolsController.getMissingFormatLabels);
+router.post('/admin/tools/missing-format-labels/update', adminToolsController.postUpdateFormatLabelsBatch);
+
 module.exports = router;
 

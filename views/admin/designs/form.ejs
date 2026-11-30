@@ -462,7 +462,11 @@
                             <span title="<%= dispName %>"><%= dispName %></span>
                           </td>
                           <td style="padding: 10px;">
-                            <input type="text" class="form-control-custom file-format-label-input" value="<%= f.format_label || f.label || '' %>" placeholder="e.g. DST, JEF USHA 450E" style="height: 32px; font-size: 0.8rem; padding: 0 8px;" data-file-id="<%= f.id %>">
+                            <%
+                              const rawFmtVal = (f.format_label || f.label || '').trim();
+                              const displayInpVal = (rawFmtVal && rawFmtVal.toUpperCase() !== 'ZIP' && rawFmtVal.toUpperCase() !== 'RAR') ? rawFmtVal : '';
+                            %>
+                            <input type="text" class="form-control-custom file-format-label-input" value="<%= displayInpVal %>" placeholder="e.g. DST, JEF USHA 450E" style="height: 32px; font-size: 0.8rem; padding: 0 8px;" data-file-id="<%= f.id %>">
                           </td>
                           <td style="padding: 10px;">
                             <input type="text" class="form-control-custom file-format-group-input" value="<%= f.format_group || '' %>" placeholder="e.g. JEF" style="height: 32px; font-size: 0.8rem; padding: 0 8px;" data-file-id="<%= f.id %>">

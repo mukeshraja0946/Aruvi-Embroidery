@@ -286,6 +286,21 @@
         const defaultSelectedFile = hasMultipleFiles ? filesList[0] : (filesList.length === 1 ? filesList[0] : null);
         const isDefaultPurchased = (hasMultipleFiles && defaultSelectedFile) ? purchasedFileList.includes(defaultSelectedFile.id) : false;
         const isFullyPurchasedLegacy = (!hasMultipleFiles && typeof hasPurchased !== 'undefined' && hasPurchased);
+
+        function getFormatDisplayLabel(f, fIdx) {
+          if (!f) return '';
+          const rawFmt = (f.format_label && f.format_label.trim()) || '';
+          const isGeneric = (rawFmt.toUpperCase() === 'ZIP' || rawFmt.toUpperCase() === 'RAR');
+          if (rawFmt && !isGeneric) return rawFmt;
+          const alt = (f.label && f.label.trim()) || '';
+          if (alt && alt.toUpperCase() !== 'ZIP' && alt.toUpperCase() !== 'RAR') return alt;
+          const rawName = (f.original_name || f.file_name || '').trim();
+          const base = rawName.replace(/\.[^/.]+$/, '').trim();
+          if (base) return base;
+          const ext = (f.file_format || '').trim();
+          if (ext && ext.toUpperCase() !== 'ZIP' && ext.toUpperCase() !== 'RAR') return ext.toUpperCase();
+          return 'Format ' + ((fIdx !== undefined ? fIdx : 0) + 1);
+        }
       %>
 
       <!-- Add to Cart & Buy Now Actions -->
@@ -360,7 +375,7 @@
                         <% 
                           const isPurchased = purchasedFileList.includes(f.id);
                           const isSelected = (defaultSelectedFile && defaultSelectedFile.id === f.id);
-                          const fLabel = f.format_label || f.label || f.file_format || ('Format ' + (fIdx + 1));
+                          const fLabel = getFormatDisplayLabel(f, fIdx);
                         %>
                         <button type="button" 
                                 class="variant-pill-btn file-pill-btn <%= isPurchased ? 'is-purchased' : '' %> <%= isSelected ? 'is-selected' : '' %>" 
@@ -387,7 +402,7 @@
               <!-- Direct Download Box for an Already-Purchased File -->
               <div id="variantPurchasedDownloadBox" class="variant-purchased-dl-box" style="display: <%= isDefaultPurchased ? 'block' : 'none' %>; margin-top: 8px; margin-bottom: 8px;">
                 <a href="<%= defaultSelectedFile ? '/user/download/file/' + defaultSelectedFile.id : '#' %>" id="variantDirectDownloadBtn" download class="btn btn-primary" style="padding: 0.65rem 1.1rem; font-size: 0.88rem; border-radius: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; background-color: #2E7D32;">
-                  <i class="fa-solid fa-download"></i> Download <span id="dlVariantName"><%= defaultSelectedFile ? (defaultSelectedFile.format_label || defaultSelectedFile.label || 'Machine File') : '' %></span>
+                  <i class="fa-solid fa-download"></i> Download <span id="dlVariantName"><%= defaultSelectedFile ? getFormatDisplayLabel(defaultSelectedFile, 0) : '' %></span>
                 </a>
               </div>
 

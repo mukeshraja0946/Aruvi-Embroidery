@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= title %></title>
+  <link rel="icon" type="image/jpeg" href="/public/images/logo.jpg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,400&family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="/public/css/main.css">
+  <link rel="stylesheet" href="/public/css/admin.css">
+  <style>
+    .format-tools-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 1.8rem; }
+    .format-metric-card { background: #fff; border: 1px solid var(--admin-border); border-radius: 12px; padding: 1.2rem; display: flex; align-items: center; gap: 14px; box-shadow: 0 2px 6px rgba(0,0,0,0.03); }
+    .format-metric-icon { width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 1.25rem; flex-shrink: 0; }
+    .design-card-box { background: #fff; border: 1px solid var(--admin-border); border-radius: 14px; padding: 1.25rem 1.5rem; margin-bottom: 1.5rem; box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
+    .design-card-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid #F1E9E0; padding-bottom: 0.9rem; margin-bottom: 1rem; }
+    .format-input-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    .format-input-table th { text-align: left; padding: 8px 10px; font-size: 0.74rem; color: var(--admin-text-muted); border-bottom: 1px solid var(--admin-border); text-transform: uppercase; letter-spacing: 0.5px; }
+    .format-input-table td { padding: 8px 10px; border-bottom: 1px solid #FAF6F0; vertical-align: middle; }
+    .fmt-pill-badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 0.72rem; font-weight: 700; }
+    .fmt-badge-dst { background: #E8F5E9; color: #2E7D32; border: 1px solid #A5D6A7; }
+    .fmt-badge-jef { background: #E3F2FD; color: #1565C0; border: 1px solid #90CAF9; }
+    .fmt-badge-zip { background: #FFF3E0; color: #E65100; border: 1px solid #FFCC80; }
+    .fmt-badge-generic { background: #FFEBEE; color: #C62828; border: 1px solid #EF9A9A; }
+    .quick-input { width: 100%; height: 34px; padding: 0 10px; border: 1.5px solid #D8CFC4; border-radius: 8px; font-size: 0.82rem; font-family: inherit; transition: all 0.2s ease; }
+    .quick-input:focus { border-color: var(--admin-primary); outline: none; background: #FFFDF9; box-shadow: 0 0 0 3px rgba(184, 134, 11, 0.12); }
+    .quick-input.is-missing { border-color: #EF5350; background: #FFEBEE; }
+    .quick-save-btn { background: var(--admin-primary); color: #fff; border: none; border-radius: 8px; padding: 6px 14px; font-size: 0.82rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.2s; }
+    .quick-save-btn:hover { background: #966D08; }
+    .quick-save-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+  </style>
+</head>
+<body class="admin-body">
+
+<div class="admin-wrapper">
+  <!-- Top Header -->
+  <header class="admin-top-header">
+    <a href="/admin" class="admin-header-brand">
+      <% const currentLogo = (typeof siteSettings !== 'undefined' && siteSettings.logo_url) ? siteSettings.logo_url : '/public/images/logo.jpg'; %>
+      <img src="<%= currentLogo %>" alt="ARUVI Admin Logo" style="max-height: 42px; width: auto; object-fit: contain;">
+    </a>
+    <div class="admin-header-right">
+      <div class="admin-user-menu">
+        <div class="admin-user-avatar">A</div>
+        <div class="admin-user-info">
+          <strong>Admin</strong>
+          <span>Administrator</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="admin-main-container">
+    <!-- Sidebar -->
+    <aside class="admin-sidebar">
+      <ul class="sidebar-nav-list" style="margin-bottom: 1.2rem;">
+        <li class="sidebar-nav-item"><a href="/admin"><span><i class="fa-solid fa-house"></i> Dashboard</span></a></li>
+      </ul>
+      <div class="admin-sidebar-section">
+        <div class="sidebar-heading">DESIGNS</div>
+        <ul class="sidebar-nav-list">
+          <li class="sidebar-nav-item"><a href="/admin/designs"><span><i class="fa-solid fa-box-archive"></i> Manage Designs</span></a></li>
+          <li class="sidebar-nav-item"><a href="/admin/categories"><span><i class="fa-solid fa-border-all"></i> Categories</span></a></li>
+        </ul>
+      </div>
+      <div class="admin-sidebar-section">
+        <div class="sidebar-heading">TOOLS</div>
+        <ul class="sidebar-nav-list">
+          <li class="sidebar-nav-item"><a href="/admin/tools/missing-format-labels" class="active"><span><i class="fa-solid fa-tags"></i> Missing Format Labels</span></a></li>
+          <li class="sidebar-nav-item"><a href="/admin/tools/system-health"><span><i class="fa-solid fa-heart-pulse"></i> System Health</span></a></li>
+          <li class="sidebar-nav-item"><a href="/admin/tools/category-repair"><span><i class="fa-solid fa-screwdriver-wrench"></i> Category Repair</span></a></li>
+          <li class="sidebar-nav-item"><a href="/admin/tools/backup"><span><i class="fa-solid fa-database"></i> Database Backup</span></a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main class="admin-content-body">
+      <!-- Breadcrumbs -->
+      <div style="margin-bottom: 1.5rem;">
+        <div style="font-size: 0.8rem; color: var(--admin-text-muted); margin-bottom: 0.4rem;">
+          <a href="/admin" style="color: var(--admin-text-muted); text-decoration: none;">Dashboard</a> &nbsp;>&nbsp;
+          <a href="/admin/designs" style="color: var(--admin-text-muted); text-decoration: none;">Designs</a> &nbsp;>&nbsp;
+          <span style="color: var(--admin-primary); font-weight: 600;">Missing Format Labels Tool</span>
+        </div>
+        <h1 style="font-family: var(--font-heading); font-size: 2rem; font-weight: 700; color: var(--admin-text-dark); margin: 0 0 0.3rem;">
+          Missing Format Labels Audit &amp; Quick Editor
+        </h1>
+        <p style="font-size: 0.85rem; color: var(--admin-text-muted); margin: 0;">
+          Audit multi-file designs to ensure each downloadable file has an informative format label (e.g. <em>DST</em>, <em>JEF USHA 450E</em>) instead of generic file extensions like <em>ZIP</em>. Update labels inline without opening each design edit page.
+        </p>
+      </div>
+
+      <!-- Metric Cards -->
+      <div class="format-tools-grid">
+        <div class="format-metric-card">
+          <div class="format-metric-icon" style="background: #EDE7F6; color: #5E35B1;">
+            <i class="fa-solid fa-folder-tree"></i>
+          </div>
+          <div>
+            <div style="font-size: 1.5rem; font-weight: 800; color: var(--admin-text-dark); line-height: 1;"><%= totalMultiFileDesigns %></div>
+            <div style="font-size: 0.78rem; color: var(--admin-text-muted); margin-top: 3px;">Multi-File Designs</div>
+          </div>
+        </div>
+
+        <div class="format-metric-card" style="<%= needingCount > 0 ? 'border-color: #FFCDD2; background: #FFF9F9;' : '' %>">
+          <div class="format-metric-icon" style="background: <%= needingCount > 0 ? '#FFEBEE' : '#E8F5E9' %>; color: <%= needingCount > 0 ? '#C62828' : '#2E7D32' %>;">
+            <i class="fa-solid <%= needingCount > 0 ? 'fa-triangle-exclamation' : 'fa-circle-check' %>"></i>
+          </div>
+          <div>
+            <div id="needingCountDisplay" style="font-size: 1.5rem; font-weight: 800; color: <%= needingCount > 0 ? '#C62828' : '#2E7D32' %>; line-height: 1;"><%= needingCount %></div>
+            <div style="font-size: 0.78rem; color: var(--admin-text-muted); margin-top: 3px;">Needing Format Labels</div>
+          </div>
+        </div>
+
+        <div class="format-metric-card">
+          <div class="format-metric-icon" style="background: #E8F5E9; color: #2E7D32;">
+            <i class="fa-solid fa-tags"></i>
+          </div>
+          <div>
+            <div id="completedCountDisplay" style="font-size: 1.5rem; font-weight: 800; color: #2E7D32; line-height: 1;"><%= completedCount %></div>
+            <div style="font-size: 0.78rem; color: var(--admin-text-muted); margin-top: 3px;">Fully Labeled Designs</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Action Banner -->
+      <div id="missingFormatLabelsNotice" style="display: <%= needingCount > 0 ? 'flex' : 'none' %>; align-items: flex-start; gap: 12px; background: #FFF8E1; border: 1.5px solid #FFE082; color: #795548; padding: 14px 18px; border-radius: 12px; margin-bottom: 1.8rem; font-size: 0.85rem;">
+        <i class="fa-solid fa-triangle-exclamation" style="font-size: 1.3rem; color: #FFA000; margin-top: 2px;"></i>
+        <div>
+          <strong style="display: block; font-size: 0.92rem; color: #5D4037; margin-bottom: 2px;">Action Needed: <%= needingCount %> Multi-File Designs Have Missing Or Generic Labels</strong>
+          <span>When multiple files are uploaded for a design, each file must have a specific format label (e.g. "DST", "JEF USHA 450E") so customers can choose the right format before purchasing. Fill in the labels below and click <strong>Save Labels</strong>.</span>
+        </div>
+      </div>
+
+      <!-- All Clear Banner -->
+      <div id="allClearBanner" style="display: <%= needingCount === 0 ? 'flex' : 'none' %>; align-items: center; gap: 12px; background: #E8F5E9; border: 1.5px solid #A5D6A7; color: #2E7D32; padding: 16px 20px; border-radius: 12px; margin-bottom: 1.8rem; font-size: 0.9rem;">
+        <i class="fa-solid fa-circle-check" style="font-size: 1.5rem; color: #2E7D32;"></i>
+        <div>
+          <strong style="display: block; font-size: 1rem; color: #1B5E20; margin-bottom: 2px;">All Multi-File Designs Are Fully Labeled!</strong>
+          <span>Zero designs have missing or generic "ZIP" labels. Customers can cleanly select their machine format on all multi-file design pages.</span>
+        </div>
+      </div>
+
+      <!-- Designs Needing Format Labels List -->
+      <div id="designsNeedingContainer">
+        <% if (designsNeedingLabels.length > 0) { %>
+          <div style="font-size: 1.1rem; font-weight: 700; color: var(--admin-text-dark); margin-bottom: 1rem; display: flex; align-items: center; gap: 8px;">
+            <i class="fa-solid fa-list-check" style="color: #FFA000;"></i>
+            <span>Designs Requiring Format Labels (<%= designsNeedingLabels.length %>)</span>
+          </div>
+
+          <% designsNeedingLabels.forEach(design => { %>
+            <div class="design-card-box" id="designCard_<%= design.design_id %>" data-design-id="<%= design.design_id %>">
+              <div class="design-card-header">
+                <div>
+                  <span style="display: inline-block; background: #EDE7F6; color: #4A148C; font-weight: 700; font-size: 0.76rem; padding: 2px 8px; border-radius: 6px; margin-right: 6px;">
+                    <%= design.sku || ('ID #' + design.design_id) %>
+                  </span>
+                  <strong style="font-size: 1.05rem; color: var(--admin-text-dark);"><%= design.title %></strong>
+                  <span style="font-size: 0.8rem; color: var(--admin-text-muted); margin-left: 8px;">
+                    (<%= design.files.length %> download files)
+                  </span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  <a href="/admin/designs/edit/<%= design.design_id %>" target="_blank" class="btn btn-sm btn-outline" style="font-size: 0.78rem; padding: 4px 10px; text-decoration: none;">
+                    <i class="fa-solid fa-pen-to-square"></i> Full Edit
+                  </a>
+                  <a href="/design/<%= design.slug %>" target="_blank" class="btn btn-sm btn-outline" style="font-size: 0.78rem; padding: 4px 10px; text-decoration: none;">
+                    <i class="fa-solid fa-eye"></i> View Detail Page
+                  </a>
+                  <button type="button" class="quick-save-btn" onclick="saveDesignLabels(<%= design.design_id %>, this)">
+                    <i class="fa-solid fa-floppy-disk"></i> Save Labels
+                  </button>
+                </div>
+              </div>
+
+              <!-- Files Quick-Edit Table -->
+              <div style="overflow-x: auto;">
+                <table class="format-input-table">
+                  <thead>
+                    <tr>
+                      <th style="min-width: 180px;">Original File</th>
+                      <th style="min-width: 200px;">Format / Type Label <span style="color: #D32F2F;">*</span></th>
+                      <th style="min-width: 140px;">Format Group (Optional)</th>
+                      <th style="width: 100px;">Current Format</th>
+                      <th style="width: 90px;">Size</th>
+                      <th style="width: 120px; text-align: right;">Quick Suggest</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <% design.files.forEach((f, idx) => { %>
+                      <%
+                        const rawFmt = (f.format_label || f.label || '').trim();
+                        const isGeneric = (rawFmt.toUpperCase() === 'ZIP' || rawFmt.toUpperCase() === 'RAR');
+                        const initialLabel = (!rawFmt || isGeneric) ? '' : rawFmt;
+                        const dispName = f.original_name || f.file_name || ('File #' + f.id);
+                        const fExt = (f.file_format || (dispName.split('.').pop() || 'ZIP')).toUpperCase();
+                        const sizeDisplay = f.file_size ? (f.file_size / (1024 * 1024) >= 1 ? (f.file_size / (1024 * 1024)).toFixed(1) + ' MB' : Math.max(1, Math.round(f.file_size / 1024)) + ' KB') : '—';
+                      %>
+                      <tr class="file-editor-row" data-file-id="<%= f.id %>" data-original-name="<%= dispName %>">
+                        <td>
+                          <div style="display: flex; align-items: center; gap: 8px;">
+                            <i class="fa-solid fa-file-zipper" style="color: var(--admin-primary);"></i>
+                            <span title="<%= dispName %>" style="font-weight: 600; color: var(--admin-text-dark); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                              <%= dispName %>
+                            </span>
+                          </div>
+                        </td>
+                        <td>
+                          <input type="text"
+                                 class="quick-input format-label-inp <%= !initialLabel ? 'is-missing' : '' %>"
+                                 value="<%= initialLabel %>"
+                                 placeholder="e.g. DST, JEF USHA 450E"
+                                 oninput="this.classList.remove('is-missing');">
+                        </td>
+                        <td>
+                          <input type="text"
+                                 class="quick-input format-group-inp"
+                                 value="<%= f.format_group || '' %>"
+                                 placeholder="e.g. DST, JEF">
+                        </td>
+                        <td>
+                          <span class="fmt-pill-badge <%= isGeneric ? 'fmt-badge-generic' : 'fmt-badge-dst' %>">
+                            <%= fExt %>
+                          </span>
+                        </td>
+                        <td style="color: var(--admin-text-muted); font-size: 0.8rem;"><%= sizeDisplay %></td>
+                        <td style="text-align: right;">
+                          <button type="button" class="btn btn-sm btn-outline" onclick="autoSuggestRow(this)" style="font-size: 0.72rem; padding: 3px 8px;" title="Extract label from filename">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i> Suggest
+                          </button>
+                        </td>
+                      </tr>
+                    <% }) %>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          <% }) %>
+        <% } %>
+      </div>
+
+      <!-- Fully Labeled Designs Review Section -->
+      <% if (completedDesigns && completedDesigns.length > 0) { %>
+        <div style="margin-top: 2.5rem;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem;">
+            <div style="font-size: 1.1rem; font-weight: 700; color: var(--admin-text-dark); display: flex; align-items: center; gap: 8px;">
+              <i class="fa-solid fa-circle-check" style="color: #2E7D32;"></i>
+              <span>Completed / Labeled Designs (<%= completedDesigns.length %>)</span>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline" onclick="toggleCompletedSection(this)" style="font-size: 0.78rem;">
+              <i class="fa-solid fa-chevron-down"></i> <span id="toggleCompletedText">Show Labeled Designs</span>
+            </button>
+          </div>
+
+          <div id="completedDesignsWrapper" style="display: none;">
+            <% completedDesigns.forEach(design => { %>
+              <div class="design-card-box" id="designCard_<%= design.design_id %>" data-design-id="<%= design.design_id %>" style="border-left: 4px solid #2E7D32;">
+                <div class="design-card-header">
+                  <div>
+                    <span style="display: inline-block; background: #E8F5E9; color: #2E7D32; font-weight: 700; font-size: 0.76rem; padding: 2px 8px; border-radius: 6px; margin-right: 6px;">
+                      <%= design.sku || ('ID #' + design.design_id) %>
+                    </span>
+                    <strong style="font-size: 1.05rem; color: var(--admin-text-dark);"><%= design.title %></strong>
+                    <span style="font-size: 0.8rem; color: var(--admin-text-muted); margin-left: 8px;">
+                      (<%= design.files.length %> files)
+                    </span>
+                  </div>
+                  <div style="display: flex; align-items: center; gap: 10px;">
+                    <a href="/admin/designs/edit/<%= design.design_id %>" target="_blank" class="btn btn-sm btn-outline" style="font-size: 0.78rem; padding: 4px 10px; text-decoration: none;">
+                      <i class="fa-solid fa-pen-to-square"></i> Full Edit
+                    </a>
+                    <a href="/design/<%= design.slug %>" target="_blank" class="btn btn-sm btn-outline" style="font-size: 0.78rem; padding: 4px 10px; text-decoration: none;">
+                      <i class="fa-solid fa-eye"></i> View Detail Page
+                    </a>
+                    <button type="button" class="quick-save-btn" onclick="saveDesignLabels(<%= design.design_id %>, this)">
+                      <i class="fa-solid fa-floppy-disk"></i> Update
+                    </button>
+                  </div>
+                </div>
+
+                <div style="overflow-x: auto;">
+                  <table class="format-input-table">
+                    <thead>
+                      <tr>
+                        <th style="min-width: 180px;">Original File</th>
+                        <th style="min-width: 200px;">Format / Type Label</th>
+                        <th style="min-width: 140px;">Format Group (Optional)</th>
+                        <th style="width: 100px;">Format</th>
+                        <th style="width: 90px;">Size</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <% design.files.forEach(f => { %>
+                        <%
+                          const dispName = f.original_name || f.file_name || ('File #' + f.id);
+                          const fExt = (f.file_format || (dispName.split('.').pop() || 'ZIP')).toUpperCase();
+                          const sizeDisplay = f.file_size ? (f.file_size / (1024 * 1024) >= 1 ? (f.file_size / (1024 * 1024)).toFixed(1) + ' MB' : Math.max(1, Math.round(f.file_size / 1024)) + ' KB') : '—';
+                        %>
+                        <tr class="file-editor-row" data-file-id="<%= f.id %>">
+                          <td>
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                              <i class="fa-solid fa-file-zipper" style="color: #2E7D32;"></i>
+                              <span title="<%= dispName %>" style="font-weight: 600; color: var(--admin-text-dark); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                <%= dispName %>
+                              </span>
+                            </div>
+                          </td>
+                          <td>
+                            <input type="text" class="quick-input format-label-inp" value="<%= f.format_label || '' %>" placeholder="e.g. DST, JEF USHA 450E">
+                          </td>
+                          <td>
+                            <input type="text" class="quick-input format-group-inp" value="<%= f.format_group || '' %>" placeholder="e.g. DST, JEF">
+                          </td>
+                          <td>
+                            <span class="fmt-pill-badge fmt-badge-dst"><%= fExt %></span>
+                          </td>
+                          <td style="color: var(--admin-text-muted); font-size: 0.8rem;"><%= sizeDisplay %></td>
+                        </tr>
+                      <% }) %>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            <% }) %>
+          </div>
+        </div>
+      <% } %>
+
+    </main>
+  </div>
+</div>
+
+<script>
+  const CSRF_TOKEN = '<%= csrfToken %>';
+
+  function toggleCompletedSection(btn) {
+    const wrapper = document.getElementById('completedDesignsWrapper');
+    const label = document.getElementById('toggleCompletedText');
+    if (!wrapper) return;
+    if (wrapper.style.display === 'none') {
+      wrapper.style.display = 'block';
+      if (label) label.textContent = 'Hide Labeled Designs';
+      btn.querySelector('i').className = 'fa-solid fa-chevron-up';
+    } else {
+      wrapper.style.display = 'none';
+      if (label) label.textContent = 'Show Labeled Designs';
+      btn.querySelector('i').className = 'fa-solid fa-chevron-down';
+    }
+  }
+
+  // Auto-suggest format label from original filename
+  function autoSuggestRow(btn) {
+    const row = btn.closest('tr');
+    if (!row) return;
+    const origName = row.dataset.originalName || '';
+    const labelInp = row.querySelector('.format-label-inp');
+    const groupInp = row.querySelector('.format-group-inp');
+    if (!labelInp) return;
+
+    // Remove extension
+    const base = origName.replace(/\.[^/.]+$/, '').trim();
+    let suggestedLabel = '';
+    let suggestedGroup = '';
+
+    const lower = base.toLowerCase();
+    if (lower.includes('jef') && lower.includes('550')) {
+      suggestedLabel = 'JEF USHA 550E';
+      suggestedGroup = 'JEF';
+    } else if (lower.includes('jef') && (lower.includes('450') || lower.includes('usha'))) {
+      suggestedLabel = 'JEF USHA 450E';
+      suggestedGroup = 'JEF';
+    } else if (lower.includes('jef')) {
+      suggestedLabel = 'JEF';
+      suggestedGroup = 'JEF';
+    } else if (lower.includes('small') && lower.includes('dst')) {
+      suggestedLabel = 'SMALL DST';
+      suggestedGroup = 'DST';
+    } else if (lower.includes('big') && lower.includes('dst')) {
+      suggestedLabel = 'BIG DST';
+      suggestedGroup = 'DST';
+    } else if (lower.includes('dst')) {
+      suggestedLabel = 'DST';
+      suggestedGroup = 'DST';
+    } else if (lower.includes('pes')) {
+      suggestedLabel = 'PES Brother';
+      suggestedGroup = 'PES';
+    } else if (lower.includes('emb')) {
+      suggestedLabel = 'EMB';
+      suggestedGroup = 'EMB';
+    } else {
+      suggestedLabel = base;
+    }
+
+    labelInp.value = suggestedLabel;
+    labelInp.classList.remove('is-missing');
+    if (groupInp && suggestedGroup && !groupInp.value.trim()) {
+      groupInp.value = suggestedGroup;
+    }
+  }
+
+  async function saveDesignLabels(designId, btn) {
+    const card = document.getElementById('designCard_' + designId);
+    if (!card) return;
+
+    const rows = Array.from(card.querySelectorAll('.file-editor-row'));
+    const updates = [];
+    const seenLabels = new Set();
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const fileId = row.dataset.fileId;
+      const lblInp = row.querySelector('.format-label-inp');
+      const grpInp = row.querySelector('.format-group-inp');
+      const val = (lblInp ? lblInp.value.trim() : '');
+      const grp = (grpInp ? grpInp.value.trim() : '');
+
+      if (!val || val.toUpperCase() === 'ZIP' || val.toUpperCase() === 'RAR') {
+        alert("Please label each file's format, e.g. DST, JEF USHA 450E");
+        if (lblInp) {
+          lblInp.classList.add('is-missing');
+          lblInp.focus();
+        }
+        return;
+      }
+
+      const lower = val.toLowerCase();
+      if (seenLabels.has(lower)) {
+        alert('Each file must have a unique format label within this design. Duplicate: "' + val + '"');
+        if (lblInp) {
+          lblInp.classList.add('is-missing');
+          lblInp.focus();
+        }
+        return;
+      }
+      seenLabels.add(lower);
+
+      updates.push({
+        fileId: parseInt(fileId, 10),
+        format_label: val,
+        format_group: grp || null
+      });
+    }
+
+    const origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+
+    try {
+      const res = await fetch('/admin/tools/missing-format-labels/update', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': CSRF_TOKEN
+        },
+        body: JSON.stringify({ designId, updates, _csrf: CSRF_TOKEN })
+      });
+
+      const data = await res.json();
+      if (data && data.success) {
+        btn.innerHTML = '<i class="fa-solid fa-check"></i> Saved!';
+        btn.style.backgroundColor = '#2E7D32';
+        card.style.borderColor = '#A5D6A7';
+        card.style.background = '#F9FDF9';
+
+        setTimeout(() => {
+          // Remove card from needing container
+          card.style.transition = 'opacity 0.4s ease, transform 0.4s ease';
+          card.style.opacity = '0';
+          card.style.transform = 'translateY(-10px)';
+          setTimeout(() => {
+            card.remove();
+            // Update counter
+            const needingEl = document.getElementById('needingCountDisplay');
+            const compEl = document.getElementById('completedCountDisplay');
+            if (needingEl) {
+              const current = Math.max(0, parseInt(needingEl.textContent, 10) - 1);
+              needingEl.textContent = current;
+              if (current === 0) {
+                const notice = document.getElementById('missingFormatLabelsNotice');
+                const banner = document.getElementById('allClearBanner');
+                if (notice) notice.style.display = 'none';
+                if (banner) banner.style.display = 'flex';
+              }
+            }
+            if (compEl) {
+              compEl.textContent = parseInt(compEl.textContent, 10) + 1;
+            }
+          }, 400);
+        }, 600);
+      } else {
+        alert(data.message || 'Error saving format labels.');
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
+    } catch (err) {
+      alert('Network or server error: ' + err.message);
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+</script>
+
+</body>
+</html>
