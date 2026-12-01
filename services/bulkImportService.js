@@ -8,6 +8,7 @@ const db = require('../config/db');
 const storage = require('../config/storage');
 const Design = require('../models/Design');
 const Category = require('../models/Category');
+const Setting = require('../models/Setting');
 
 class BulkImportService {
   /**
@@ -602,12 +603,13 @@ class BulkImportService {
   }
 
   /**
-   * Extracts a deliberate customer-facing format_label from an imported machine filename.
-   * Returns null for plain SKU-based or generic numeric filenames (e.g. "AED-BLO-362.zip", "AED-BLO-362_2.zip")
-   * so those fall back to legacy behavior.
-   * Returns the filename without extension for descriptive names (e.g. "JEF (USHA 450E).zip" -> "JEF (USHA 450E)").
+   * Extracts a canonical format_label and format_group from an imported machine filename
+   * using the Format Keyword Dictionary (stripping design title and SKU tokens first).
+   * Returns null for plain SKU-based filenames (e.g. "AED-BLO-362.zip", "AED-BLO-362_2.zip")
+   * or unrecognized filenames (no dictionary keyword match), leaving format_label empty/null.
+   * Returns { format_label, format_group } when a dictionary keyword matches.
    */
-  extractFormatLabelFromImportFilename(filename, sku = '') {
+  extractFormatLabelFromImportFilename(filename, sku = '', title = '', dictionary = null) {
     const raw = path.basename(String(filename || '').trim());
     if (!raw) return null;
 
@@ -615,26 +617,21 @@ class BulkImportService {
     const stem = (ext ? raw.slice(0, -ext.length) : raw).trim();
     if (!stem) return null;
 
-    const upperStem = stem.toUpperCase();
-    // Ignore pure numbers or generic archive/file placeholders
     if (/^\d+$/.test(stem)) return null;
     if (/^(ZIP|RAR|FILE|DESIGN|ARCHIVE|PACKAGE|UPLOAD)[\s_\-]*\d*$/i.test(stem)) return null;
 
-    // Check against the design's SKU (bare SKU or SKU + numeric/copy suffix like AED-BLO-362_2, AED-BLO-362 (2))
     const cleanSku = String(sku || '').trim();
     if (cleanSku) {
       const normSku = this.normalizeKey(cleanSku);
       const normStem = this.normalizeKey(stem);
       if (normStem === normSku) return null;
 
-      // Strip SKU prefix allowing flexible separators (-, _, space)
       const escapedTokens = cleanSku.split(/[\s\-_]+/).filter(Boolean).map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
       if (escapedTokens.length > 0) {
         const skuPattern = new RegExp('^' + escapedTokens.join('[\\s\\-_]*') + '(.*)$', 'i');
         const m = stem.match(skuPattern);
         if (m) {
           const remainder = (m[1] || '').trim();
-          // If remainder is empty or just numeric/index/copy marker (e.g. "_2", "-1", "(2)", "part 2"), it is plain SKU-based
           if (!remainder || /^[\s_\-\(\)]*(?:file|part|copy|extra|v)?\d+[\)\s]*$/i.test(remainder)) {
             return null;
           }
@@ -642,15 +639,19 @@ class BulkImportService {
       }
     }
 
-    // Also catch standard SKU pattern without spaces/parens even if SKU differed slightly (e.g. AED-BLO-362_2)
     if (/^[A-Z]{2,8}(?:[-_][A-Z0-9]{1,8})*[-_]\d+(?:[-_\s]*(?:file|part|copy|extra|v)?\d+)?$/i.test(stem)) {
       return null;
     }
 
-    // Must contain at least one letter to be a meaningful format label
-    if (!/[a-zA-Z]/.test(upperStem)) return null;
+    const detected = Design.detectFormatFromFilename(raw, { title, sku }, dictionary);
+    if (detected && detected.format_label) {
+      return {
+        format_label: detected.format_label,
+        format_group: detected.format_group
+      };
+    }
 
-    return stem;
+    return null;
   }
 
   /**
@@ -939,6 +940,7 @@ class BulkImportService {
 
     try {
       const items = await db.query('SELECT * FROM `import_job_items` WHERE `job_id` = ? ORDER BY `row_no` ASC', [jobId]);
+      const keywordDict = await Setting.getFormatKeywordDictionary().catch(() => Setting.getDefaultFormatKeywordDictionary());
       const categories = await Category.getAll();
       const categoryMap = new Map();
       categories.forEach(c => categoryMap.set(this.normalizeKey(c.name), c.id));
@@ -1087,12 +1089,16 @@ class BulkImportService {
           // 4. Attach matched primary machine design file
           const siblingGroups = [];
           let hasDeliberateFormatLabels = false;
+          const designCtx = { title: item.title, sku: finalSku };
 
           if (item.file_stored_path) {
             const primaryName = item.file_filename || `${finalSku}.zip`;
             const fileExt = path.extname(primaryName).replace('.', '').toUpperCase() || 'ZIP';
-            const primaryFmtLabel = this.extractFormatLabelFromImportFilename(primaryName, finalSku);
-            const primaryFmtGroup = primaryFmtLabel ? Design.inferFileGroup(primaryFmtLabel, null, siblingGroups) : null;
+            const primaryDetected = this.extractFormatLabelFromImportFilename(primaryName, finalSku, item.title, keywordDict);
+            const primaryFmtLabel = primaryDetected ? primaryDetected.format_label : null;
+            const primaryFmtGroup = primaryDetected
+              ? (primaryDetected.format_group || Design.inferFileGroup(primaryFmtLabel, null, siblingGroups, keywordDict, primaryName, designCtx))
+              : null;
             if (primaryFmtLabel) hasDeliberateFormatLabels = true;
             if (primaryFmtGroup) siblingGroups.push(primaryFmtGroup);
 
@@ -1126,8 +1132,11 @@ class BulkImportService {
                   if (!exFil.path) continue;
                   const fmt = exFil.format || path.extname(exFil.filename || '').replace('.', '').toUpperCase() || 'ZIP';
                   const sourceSpecName = exFil.specName || exFil.filename || '';
-                  const exFmtLabel = this.extractFormatLabelFromImportFilename(sourceSpecName, finalSku);
-                  const exFmtGroup = exFmtLabel ? Design.inferFileGroup(exFmtLabel, null, siblingGroups) : null;
+                  const exDetected = this.extractFormatLabelFromImportFilename(sourceSpecName, finalSku, item.title, keywordDict);
+                  const exFmtLabel = exDetected ? exDetected.format_label : null;
+                  const exFmtGroup = exDetected
+                    ? (exDetected.format_group || Design.inferFileGroup(exFmtLabel, null, siblingGroups, keywordDict, sourceSpecName, designCtx))
+                    : null;
                   if (exFmtLabel) hasDeliberateFormatLabels = true;
                   if (exFmtGroup) siblingGroups.push(exFmtGroup);
 

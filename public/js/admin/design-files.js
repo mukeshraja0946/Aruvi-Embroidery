@@ -173,6 +173,8 @@
     }
 
     // Complete upload
+    const titleEl = document.querySelector('input[name="title"]');
+    const skuEl = document.querySelector('input[name="sku"]');
     const completeBody = {
       uploadId,
       totalChunks,
@@ -180,6 +182,8 @@
       fileKind,
       designId: designId || null,
       replaceFileId: replaceFileId || null,
+      designTitle: titleEl ? titleEl.value.trim() : (window.DESIGN_TITLE || ''),
+      designSku: skuEl ? skuEl.value.trim() : (window.DESIGN_SKU || ''),
       _csrf: token
     };
 
@@ -355,6 +359,14 @@
     await resumeUploadProcess();
   }
 
+  function escHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
   /**
    * Append a row to the Download Files table, preventing visual duplicate rows.
    */
@@ -390,25 +402,28 @@
     tr.dataset.fileId = fileId;
     tr.style.borderBottom = '1px solid #F1E9E0';
     const rawInitLabel = (fileInfo.format_label || fileInfo.label || '').trim();
-    const cleanInitLabel = (rawInitLabel && rawInitLabel.toUpperCase() !== 'ZIP' && rawInitLabel.toUpperCase() !== 'RAR') ? rawInitLabel : '';
+    const cleanInitLabel = (rawInitLabel && rawInitLabel.toUpperCase() !== 'ZIP' && rawInitLabel.toUpperCase() !== 'RAR' && rawInitLabel !== dispName) ? rawInitLabel : '';
+    const initGroup = (fileInfo.format_group || '').trim();
 
     tr.innerHTML = `
-      <td style="padding: 10px; font-weight: 600; color: var(--admin-text-dark); max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-        <i class="fa-solid fa-file-zipper" style="color: var(--admin-primary); margin-right: 6px;"></i>
-        <span title="${dispName}">${dispName}</span>
+      <td class="df-cell-file" data-label="File" style="font-weight: 600; color: var(--admin-text-dark);">
+        <div class="df-file-wrap" title="${escHtml(dispName)}">
+          <i class="fa-solid fa-file-zipper" style="color: var(--admin-primary); flex-shrink: 0;"></i>
+          <span class="df-file-name" title="${escHtml(dispName)}">${escHtml(dispName)}</span>
+        </div>
       </td>
-      <td style="padding: 10px;">
-        <input type="text" class="form-control-custom file-format-label-input" value="${cleanInitLabel}" placeholder="e.g. DST, JEF USHA 450E" style="height: 32px; font-size: 0.8rem; padding: 0 8px;" data-file-id="${fileId}">
+      <td class="df-cell-label" data-label="Format / Type Label">
+        <input type="text" class="form-control-custom file-format-label-input" value="${escHtml(cleanInitLabel)}" placeholder="e.g. DST, JEF USHA 450E" data-file-id="${escHtml(fileId)}">
       </td>
-      <td style="padding: 10px;">
-        <input type="text" class="form-control-custom file-format-group-input" value="${fileInfo.format_group || ''}" placeholder="Leave blank to auto-detect from the label (e.g. 'JEF (USHA 550E)' -> group JEF)" style="height: 32px; font-size: 0.8rem; padding: 0 8px;" data-file-id="${fileId}">
+      <td class="df-cell-group" data-label="Group (Optional)">
+        <input type="text" class="form-control-custom file-format-group-input" value="${escHtml(initGroup)}" placeholder="Auto-detect from label (e.g. JEF)" title="Leave blank to auto-detect from the label (e.g. 'JEF (USHA 550E)' -> group JEF)" data-file-id="${escHtml(fileId)}">
       </td>
-      <td style="padding: 10px;">
-        <span class="fmt-badge ${badgeClass}" style="padding: 2px 8px; border-radius: 6px; font-size: 0.7rem; font-weight: 800;">${fExt}</span>
+      <td class="df-cell-format" data-label="Format">
+        <span class="fmt-badge ${badgeClass}" style="padding: 2px 8px; border-radius: 6px; font-size: 0.7rem; font-weight: 800; display: inline-block;">${escHtml(fExt)}</span>
       </td>
-      <td style="padding: 10px; font-size: 0.8rem; color: var(--admin-text-muted);">${sizeDisplay}</td>
-      <td style="padding: 10px; text-align: right; white-space: nowrap;">
-        <div style="display: inline-flex; align-items: center; gap: 4px;">
+      <td class="df-cell-size" data-label="Size" style="font-size: 0.8rem; color: var(--admin-text-muted);">${escHtml(sizeDisplay)}</td>
+      <td class="df-cell-actions" data-label="Actions">
+        <div class="df-actions-group">
           <button type="button" class="btn btn-sm btn-move-up" title="Move Up" style="background: #F1E9E0; padding: 4px 8px; border-radius: 6px; border: none; cursor: pointer; font-size: 0.72rem;">
             <i class="fa-solid fa-arrow-up"></i>
           </button>
@@ -416,10 +431,10 @@
             <i class="fa-solid fa-arrow-down"></i>
           </button>
           ${fileInfo.id ? `<a href="/admin/api/designs/files/${fileInfo.id}/download" class="btn btn-sm" title="Download (admin test)" style="background: #E3F2FD; color: #1565C0; padding: 4px 8px; border-radius: 6px; text-decoration: none; font-size: 0.72rem; font-weight: 600;"><i class="fa-solid fa-download"></i></a>` : ''}
-          <button type="button" class="btn btn-sm btn-replace-file" data-file-id="${fileId}" title="Replace File" style="background: #FFF3E0; color: #E65100; padding: 4px 8px; border-radius: 6px; border: none; cursor: pointer; font-size: 0.72rem; font-weight: 600;">
+          <button type="button" class="btn btn-sm btn-replace-file" data-file-id="${escHtml(fileId)}" title="Replace File" style="background: #FFF3E0; color: #E65100; padding: 4px 8px; border-radius: 6px; border: none; cursor: pointer; font-size: 0.72rem; font-weight: 600;">
             <i class="fa-solid fa-rotate"></i>
           </button>
-          <button type="button" class="btn btn-sm btn-delete-file" data-file-id="${fileId}" title="Delete File" style="background: #FFEBEE; color: #C62828; padding: 4px 8px; border-radius: 6px; border: none; cursor: pointer; font-size: 0.72rem; font-weight: 600;">
+          <button type="button" class="btn btn-sm btn-delete-file" data-file-id="${escHtml(fileId)}" title="Delete File" style="background: #FFEBEE; color: #C62828; padding: 4px 8px; border-radius: 6px; border: none; cursor: pointer; font-size: 0.72rem; font-weight: 600;">
             <i class="fa-solid fa-trash-can"></i>
           </button>
         </div>
@@ -462,11 +477,6 @@
       const inEl = r.querySelector('.file-format-label-input');
       const val = inEl ? inEl.value.trim() : '';
       if (val && val.toUpperCase() !== 'ZIP' && val.toUpperCase() !== 'RAR') return val;
-      if (rows.length >= 2) {
-        const nameEl = r.querySelector('td:first-child span');
-        const fname = nameEl ? nameEl.textContent.trim() : '';
-        return fname.replace(/\.[^/.]+$/, '').trim();
-      }
       return '';
     }).filter(Boolean);
     const distinct = [...new Set(labels)];

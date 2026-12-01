@@ -325,20 +325,29 @@ exports.getDesignDetail = async (req, res, next) => {
       ) || [];
     }
 
-    // Available Formats built dynamically from each file's format_label (never injecting group names)
-    const distinctFmtLabels = Design.buildAvailableFormatsFromFiles(downloadFiles);
+    // Available Formats & labels built dynamically using Format Keyword Dictionary
+    const formatKeywordDict = await Setting.getFormatKeywordDictionary().catch(() => Setting.getDefaultFormatKeywordDictionary());
+    const designCtx = { title: design.title, sku: design.sku };
+    const distinctFmtLabels = Design.buildAvailableFormatsFromFiles(downloadFiles, designCtx, formatKeywordDict);
     if (distinctFmtLabels.length > 0) {
       design.formats = distinctFmtLabels.join(', ');
     }
 
-    // Resolve grouping for each file (explicit group -> sibling match -> leading word before space or "(")
+    // Resolve grouping for each file (explicit group -> dictionary match -> sibling match -> neutral fallback)
     const explicitSiblingGroups = downloadFiles
       .map(f => (f.format_group || '').trim())
       .filter(Boolean);
     downloadFiles.forEach((f, idx) => {
-      const dispLabel = Design.getFileDisplayLabel(f, idx);
+      const dispLabel = Design.getFileDisplayLabel(f, idx, designCtx, formatKeywordDict);
       f.display_label = dispLabel;
-      f.resolved_group = Design.inferFileGroup(dispLabel, f.format_group, explicitSiblingGroups);
+      f.resolved_group = Design.inferFileGroup(
+        dispLabel,
+        f.format_group,
+        explicitSiblingGroups,
+        formatKeywordDict,
+        f.original_name || f.file_name || '',
+        designCtx
+      );
     });
 
     let purchasedFileIds = [];

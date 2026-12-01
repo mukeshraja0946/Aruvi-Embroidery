@@ -93,6 +93,22 @@ const defaultFeatureCards = {
   ]
 };
 
+const defaultFormatKeywordDictionary = [
+  { keyword: 'JEF USHA 450E', label: 'JEF USHA 450E', group: 'JEF' },
+  { keyword: 'JEF USHA 550E', label: 'JEF USHA 550E', group: 'JEF' },
+  { keyword: 'USHA 450E', label: 'JEF USHA 450E', group: 'JEF' },
+  { keyword: 'USHA 550E', label: 'JEF USHA 550E', group: 'JEF' },
+  { keyword: 'SMALL DST', label: 'SMALL DST', group: 'DST' },
+  { keyword: 'BIG DST', label: 'BIG DST', group: 'DST' },
+  { keyword: 'DST', label: 'DST', group: 'DST' },
+  { keyword: 'JEF', label: 'JEF', group: 'JEF' },
+  { keyword: 'PES', label: 'PES', group: 'PES' },
+  { keyword: 'EXP', label: 'EXP', group: 'EXP' },
+  { keyword: 'HUS', label: 'HUS', group: 'HUS' },
+  { keyword: 'VP3', label: 'VP3', group: 'VP3' },
+  { keyword: 'XXX', label: 'XXX', group: 'XXX' }
+];
+
 // In-Memory 60-Second Cache for Settings & Branding
 let cachedSettings = null;
 let settingsCacheTimestamp = 0;
@@ -126,6 +142,7 @@ const fallbackSettings = {
   download_limit_per_file: '0',
   allow_multiple_files_per_design: '1',
   auto_detect_formats_policy: 'fill_if_empty',
+  format_keyword_dictionary: JSON.stringify(defaultFormatKeywordDictionary),
   razorpay_key_id: process.env.RAZORPAY_KEY_ID || '',
   razorpay_key_secret: process.env.RAZORPAY_KEY_SECRET || '',
   razorpay_mode: process.env.RAZORPAY_MODE || (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_ID.startsWith('rzp_live') ? 'live' : 'test'),
@@ -207,6 +224,49 @@ const fallbackSettings = {
 };
 
 class Setting {
+  static getDefaultFormatKeywordDictionary() {
+    return JSON.parse(JSON.stringify(defaultFormatKeywordDictionary));
+  }
+
+  static parseFormatKeywordDictionary(raw) {
+    let parsed = null;
+    if (Array.isArray(raw)) {
+      parsed = raw;
+    } else if (typeof raw === 'string' && raw.trim()) {
+      try {
+        parsed = JSON.parse(raw);
+      } catch (e) {
+        parsed = null;
+      }
+    }
+    if (!Array.isArray(parsed)) {
+      return Setting.getDefaultFormatKeywordDictionary();
+    }
+    const clean = [];
+    const seen = new Set();
+    for (const row of parsed) {
+      if (!row || typeof row !== 'object') continue;
+      const kw = String(row.keyword || '').trim();
+      const lbl = String(row.label || '').trim();
+      const grp = String(row.group || '').trim();
+      if (!kw || !lbl) continue;
+      const normKw = kw.toUpperCase().replace(/\s+/g, ' ');
+      if (seen.has(normKw)) continue;
+      seen.add(normKw);
+      clean.push({
+        keyword: kw,
+        label: lbl,
+        group: grp || lbl.split(/[\s(]+/)[0].toUpperCase()
+      });
+    }
+    return clean.length > 0 ? clean : Setting.getDefaultFormatKeywordDictionary();
+  }
+
+  static async getFormatKeywordDictionary() {
+    const raw = await Setting.get('format_keyword_dictionary', fallbackSettings.format_keyword_dictionary);
+    return Setting.parseFormatKeywordDictionary(raw);
+  }
+
   static getDefaultFeatureCardsConfig() {
     return JSON.parse(JSON.stringify(defaultFeatureCards));
   }

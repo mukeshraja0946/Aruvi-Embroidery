@@ -4,6 +4,7 @@ const fs = require('fs');
 const AdmZip = require('adm-zip');
 const storage = require('../config/storage');
 const previewService = require('../services/previewService');
+const Setting = require('./Setting');
 
 const fallbackFilePath = path.join(__dirname, '..', 'public', 'uploads', 'fallback_designs.json');
 
@@ -231,6 +232,7 @@ class Design {
         const countRes = await db.query(countSql, params);
 
         if (designs && Array.isArray(designs)) {
+          const dictForCards = await Setting.getFormatKeywordDictionary().catch(() => Setting.getDefaultFormatKeywordDictionary());
           // Post-process designs to derive formats and human file sizes
           for (const d of designs) {
             this.normalizePrimaryImage(d);
@@ -246,11 +248,11 @@ class Design {
 
             try {
               const mFiles = await db.query(
-                'SELECT format_label, label, file_format, original_name, file_name FROM design_files WHERE design_id = ? AND file_kind != "image" AND is_preview = 0 ORDER BY sort_order ASC, id ASC',
+                'SELECT format_label, label, format_group, file_format, original_name, file_name FROM design_files WHERE design_id = ? AND file_kind != "image" AND is_preview = 0 ORDER BY sort_order ASC, id ASC',
                 [d.id]
               );
               if (mFiles && mFiles.length > 0) {
-                const distinctLabels = this.buildAvailableFormatsFromFiles(mFiles);
+                const distinctLabels = this.buildAvailableFormatsFromFiles(mFiles, { title: d.title, sku: d.sku }, dictForCards);
                 d.formats = distinctLabels.length > 0 ? distinctLabels.join(', ') : (d.formats || '');
               } else {
                 d.formats = d.formats || '';
@@ -368,22 +370,127 @@ class Design {
     };
   }
 
-  static getFileDisplayLabel(f, idx = 0) {
-    if (!f) return '';
+  static normalizeFormatScanText(str) {
+    return String(str || '')
+      .replace(/[^a-zA-Z0-9]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toUpperCase();
+  }
+
+  /**
+   * Strips the design's own title and SKU tokens from a filename stem so generic project names
+   * (e.g. "ARUVI") or SKU codes (e.g. "AED-EXP-12") never falsely match format keywords.
+   */
+  static stripDesignContextFromFilename(stem, designContext = {}) {
+    let cleaned = String(stem || '').trim();
+    if (!cleaned) return '';
+
+    const sku = String(designContext && designContext.sku ? designContext.sku : '').trim();
+    if (sku) {
+      const skuParts = sku.split(/[\s\-_]+/).filter(Boolean);
+      if (skuParts.length > 0) {
+        const escapedSku = skuParts.map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\-_]*');
+        cleaned = cleaned.replace(new RegExp(`(^|[^a-zA-Z0-9])${escapedSku}(?=[^a-zA-Z0-9]|$)`, 'gi'), '$1 ');
+      }
+      for (const tok of skuParts) {
+        if (tok.length >= 2) {
+          const esc = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          cleaned = cleaned.replace(new RegExp(`(^|[^a-zA-Z0-9])${esc}(?=[^a-zA-Z0-9]|$)`, 'gi'), '$1 ');
+        }
+      }
+    }
+
+    const title = String(designContext && designContext.title ? designContext.title : '').trim();
+    if (title) {
+      const titleTokens = title.split(/[^a-zA-Z0-9]+/).filter(Boolean);
+      for (const tok of titleTokens) {
+        if (tok.length >= 2 || /^\d+$/.test(tok)) {
+          const esc = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          cleaned = cleaned.replace(new RegExp(`(^|[^a-zA-Z0-9])${esc}(?=[^a-zA-Z0-9]|$)`, 'gi'), '$1 ');
+        }
+      }
+    }
+
+    return this.normalizeFormatScanText(cleaned);
+  }
+
+  /**
+   * Keyword-based machine format detector using the Admin Format Keyword Dictionary.
+   * Scans the original filename (stripping design title/SKU tokens and container extensions)
+   * and direct machine file extension (excluding .zip/.rar/.7z/.png containers) for the
+   * LONGEST matching keyword first.
+   * Returns { format_label, format_group, matchedKeyword } or null if nothing matches.
+   */
+  static detectFormatFromFilename(filename, designContext = {}, dictionary = null) {
+    const dict = (Array.isArray(dictionary) && dictionary.length > 0)
+      ? dictionary
+      : Setting.getDefaultFormatKeywordDictionary();
+
+    const raw = path.basename(String(filename || '').trim());
+    if (!raw) return null;
+
+    const ext = path.extname(raw).toLowerCase();
+    const stem = (ext ? raw.slice(0, -ext.length) : raw).trim();
+    const cleanedNorm = this.stripDesignContextFromFilename(stem, designContext);
+
+    const containerExts = new Set(['.zip', '.rar', '.7z', '.png', '.jpg', '.jpeg', '.webp']);
+    const directExtToken = (ext && !containerExts.has(ext)) ? ext.replace('.', '').trim().toUpperCase() : '';
+
+    const searchTarget = [cleanedNorm, directExtToken].filter(Boolean).join(' ').trim();
+    if (!searchTarget) return null;
+
+    const sortedEntries = [...dict]
+      .filter(r => r && r.keyword && r.label)
+      .map(r => ({
+        keyword: String(r.keyword).trim(),
+        normKw: this.normalizeFormatScanText(r.keyword),
+        label: String(r.label).trim(),
+        group: String(r.group || '').trim()
+      }))
+      .filter(r => r.normKw.length > 0)
+      .sort((a, b) => b.normKw.length - a.normKw.length);
+
+    for (const entry of sortedEntries) {
+      const escKw = entry.normKw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+      const regex = new RegExp(`(?:^|\\s)${escKw}(?:\\s|$)`, 'i');
+      if (regex.test(searchTarget)) {
+        return {
+          format_label: entry.label,
+          format_group: entry.group || entry.label.split(/[\s(]+/)[0].toUpperCase(),
+          matchedKeyword: entry.keyword
+        };
+      }
+    }
+
+    return null;
+  }
+
+  static hasExplicitFormatLabel(f) {
+    if (!f) return false;
     const rawFmt = (f.format_label && String(f.format_label).trim()) || '';
     const isGenericFmt = (rawFmt.toUpperCase() === 'ZIP' || rawFmt.toUpperCase() === 'RAR');
     if (rawFmt && !isGenericFmt) return rawFmt;
 
     const alt = (f.label && String(f.label).trim()) || '';
     const isGenericAlt = (alt.toUpperCase() === 'ZIP' || alt.toUpperCase() === 'RAR');
-    if (alt && !isGenericAlt) return alt;
+    const orig = (f.original_name || '').trim();
+    const fn = (f.file_name || '').trim();
+    if (alt && !isGenericAlt && alt !== orig && alt !== fn) {
+      return alt;
+    }
+    return false;
+  }
 
-    const rawName = (f.original_name || f.file_name || '').trim();
-    const base = rawName.replace(/\.[^/.]+$/, '').trim();
-    if (base) return base;
+  static getFileDisplayLabel(f, idx = 0, designContext = {}, dictionary = null) {
+    if (!f) return '';
+    const explicit = this.hasExplicitFormatLabel(f);
+    if (explicit) return explicit;
 
-    const ext = (f.file_format || (f.file_name ? f.file_name.split('.').pop() : '') || '').trim();
-    if (ext && ext.toUpperCase() !== 'ZIP' && ext.toUpperCase() !== 'RAR') return ext.toUpperCase();
+    const detected = this.detectFormatFromFilename(f.original_name || f.file_name || '', designContext, dictionary);
+    if (detected && detected.format_label) {
+      return detected.format_label;
+    }
 
     return 'Format ' + ((idx !== undefined ? idx : 0) + 1);
   }
@@ -391,15 +498,32 @@ class Design {
   /**
    * Infers format_group for a file when explicit group is empty:
    * 1. Use explicit format_group if provided.
-   * 2. Prefer matching an existing sibling group used on the same design (e.g. sibling has "JEF", label starts with "JEF").
-   * 3. Otherwise take the leading word before the first space or "(" character (e.g. "JEF (USHA 550E)" -> "JEF", "SMALL DST" -> "SMALL").
+   * 2. Match against Format Keyword Dictionary using the label or filename (longest keyword first).
+   * 3. Match an existing sibling group used on the same design (e.g. sibling has "JEF", label starts with "JEF").
+   * 4. Neutral fallback ("Formats") if nothing matches (never guess raw project prefix like "ARUVI").
    */
-  static inferFileGroup(label, explicitGroup = null, existingSiblingGroups = []) {
+  static inferFileGroup(label, explicitGroup = null, existingSiblingGroups = [], dictionary = null, filename = '', designContext = {}) {
     const exp = explicitGroup !== null && explicitGroup !== undefined ? String(explicitGroup).trim() : '';
     if (exp) return exp;
 
     const lbl = String(label || '').trim();
-    if (!lbl) return 'OTHER';
+    const dict = (Array.isArray(dictionary) && dictionary.length > 0)
+      ? dictionary
+      : Setting.getDefaultFormatKeywordDictionary();
+
+    if (lbl && !/^Format\s+\d+$/i.test(lbl)) {
+      const fromLabel = this.detectFormatFromFilename(lbl, {}, dict);
+      if (fromLabel && fromLabel.format_group) {
+        return fromLabel.format_group;
+      }
+    }
+
+    if (filename) {
+      const fromFilename = this.detectFormatFromFilename(filename, designContext, dict);
+      if (fromFilename && fromFilename.format_group) {
+        return fromFilename.format_group;
+      }
+    }
 
     const uniqueSiblings = [...new Set(
       (existingSiblingGroups || []).map(g => String(g || '').trim()).filter(Boolean)
@@ -417,17 +541,24 @@ class Design {
       }
     }
 
-    const match = lbl.match(/^([^\s(]+)/);
-    const token = match ? match[1].trim() : lbl;
-    return token ? token.toUpperCase() : 'OTHER';
+    if (lbl && !/^Format\s+\d+$/i.test(lbl)) {
+      const firstWord = (lbl.match(/^([^\s(]+)/) || [])[1] || '';
+      const titleWords = new Set(String(designContext && designContext.title ? designContext.title : '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean));
+      if (firstWord && !titleWords.has(firstWord.toUpperCase())) {
+        return firstWord.toUpperCase();
+      }
+    }
+
+    return 'Formats';
   }
 
   /**
    * Builds Available Formats list directly from design_files rows:
-   * - One entry per machine file (de-duplicated only when two files have the identical label).
-   * - Uses each file's own format_label (never injecting group names as separate pills, never dropping a file's label).
+   * - Uses each file's explicit format_label if present, else keyword-dictionary auto-detected label.
+   * - Never injects group names as separate pills, never falls back to raw filenames like "ARUVI (USHA 550E) 1".
+   * - De-duplicates only identical labels.
    */
-  static buildAvailableFormatsFromFiles(files) {
+  static buildAvailableFormatsFromFiles(files, designContext = {}, dictionary = null) {
     if (!Array.isArray(files) || files.length === 0) return [];
     const machineFiles = files.filter(f => f && f.file_kind !== 'image' && f.is_preview !== 1 && f.is_preview !== true);
     if (machineFiles.length === 0) return [];
@@ -435,29 +566,15 @@ class Design {
     const labels = [];
     for (let i = 0; i < machineFiles.length; i++) {
       const f = machineFiles[i];
-      const rawFmt = (f.format_label && String(f.format_label).trim()) || '';
-      const isGenericFmt = (rawFmt.toUpperCase() === 'ZIP' || rawFmt.toUpperCase() === 'RAR');
-      if (rawFmt && !isGenericFmt) {
-        labels.push(rawFmt);
+      const explicit = this.hasExplicitFormatLabel(f);
+      if (explicit) {
+        labels.push(explicit);
         continue;
       }
 
-      const alt = (f.label && String(f.label).trim()) || '';
-      const isGenericAlt = (alt.toUpperCase() === 'ZIP' || alt.toUpperCase() === 'RAR');
-      // Only treat label as format label if it isn't just a raw archive filename when single-file legacy
-      const origBase = (f.original_name || f.file_name || '').replace(/\.[^/.]+$/, '').trim();
-      if (alt && !isGenericAlt && (machineFiles.length >= 2 || (alt !== f.file_name && alt !== f.original_name))) {
-        labels.push(alt);
-        continue;
-      }
-
-      if (machineFiles.length >= 2) {
-        // Multi-file: never drop a file's slot; fall back to filename stem or extension
-        if (origBase) {
-          labels.push(origBase);
-        } else {
-          labels.push(this.getFileDisplayLabel(f, i));
-        }
+      const detected = this.detectFormatFromFilename(f.original_name || f.file_name || '', designContext, dictionary);
+      if (detected && detected.format_label) {
+        labels.push(detected.format_label);
       }
     }
 
@@ -466,6 +583,10 @@ class Design {
 
   static async syncDesignFormats(designId) {
     if (!db.isConnected()) return '';
+    const dRows = await db.query('SELECT title, sku FROM designs WHERE id = ? LIMIT 1', [designId]);
+    const designCtx = (dRows && dRows[0]) ? dRows[0] : {};
+    const dict = await Setting.getFormatKeywordDictionary().catch(() => Setting.getDefaultFormatKeywordDictionary());
+
     const files = await db.query(
       'SELECT id, format_label, label, format_group, file_format, original_name, file_name, file_path, is_preview FROM design_files WHERE design_id = ? AND file_kind != "image" AND is_preview = 0 ORDER BY sort_order ASC, id ASC',
       [designId]
@@ -474,11 +595,11 @@ class Design {
       return '';
     }
 
-    // 1. Build directly from each file's own format_label (never injecting group names, never dropping labels)
-    let distinctLabels = this.buildAvailableFormatsFromFiles(files);
+    // 1. Build directly from each file's explicit label or keyword-dictionary match
+    let distinctLabels = this.buildAvailableFormatsFromFiles(files, designCtx, dict);
 
-    // 2. If single legacy archive has no explicit format_label, inspect ZIP contents or extensions
-    if (distinctLabels.length === 0) {
+    // 2. If single legacy archive has no explicit format_label and no keyword match, inspect ZIP contents or extensions
+    if (distinctLabels.length === 0 && files.length === 1) {
       const zipFile = files.find(f => (f.file_format || '').toUpperCase() === 'ZIP' || (f.file_name || '').toLowerCase().endsWith('.zip'));
       if (zipFile && zipFile.file_path) {
         const fullPath = storage.resolveFilePath(zipFile.file_path);
@@ -489,7 +610,7 @@ class Design {
             const machineEntries = entries.filter(e => {
               if (e.isDirectory) return false;
               const ext = path.extname(e.entryName).toLowerCase().replace('.', '').toUpperCase();
-              return ['DST', 'PES', 'JEF', 'EXP'].includes(ext);
+              return ['DST', 'PES', 'JEF', 'EXP', 'HUS', 'VP3', 'XXX'].includes(ext);
             });
             if (machineEntries.length > 0) {
               distinctLabels = [...new Set(machineEntries.map(e => path.extname(e.entryName).toLowerCase().replace('.', '').toUpperCase()))];
@@ -497,10 +618,9 @@ class Design {
           } catch (e) { }
         }
       }
-    }
-
-    if (distinctLabels.length === 0) {
-      distinctLabels = [...new Set(files.map(f => (f.file_format || (f.file_name ? f.file_name.split('.').pop() : '') || '').toUpperCase()))].filter(f => f && f !== 'ZIP' && f !== 'RAR');
+      if (distinctLabels.length === 0) {
+        distinctLabels = [...new Set(files.map(f => (f.file_format || (f.file_name ? f.file_name.split('.').pop() : '') || '').toUpperCase()))].filter(f => f && f !== 'ZIP' && f !== 'RAR');
+      }
     }
 
     if (distinctLabels.length > 0) {
@@ -511,7 +631,7 @@ class Design {
     return '';
   }
 
-  static attachZipPackage(design) {
+  static attachZipPackage(design, dictionary = null) {
     if (!design) return design;
 
     const files = design.files || [];
@@ -572,7 +692,7 @@ class Design {
         file_size: zipFile.file_size || 0
       };
 
-      const explicitBuiltLabels = this.buildAvailableFormatsFromFiles(machineFiles);
+      const explicitBuiltLabels = this.buildAvailableFormatsFromFiles(machineFiles, { title: design.title, sku: design.sku }, dictionary);
       if (explicitBuiltLabels.length > 0) {
         design.formats = explicitBuiltLabels.join(', ');
       } else {
@@ -597,7 +717,7 @@ class Design {
     return design;
   }
 
-  static attachFileSummary(design) {
+  static attachFileSummary(design, dictionary = null) {
     if (!design) return design;
     const files = design.files || [];
     const seenIds = new Set();
@@ -627,7 +747,7 @@ class Design {
     design.total_files_count = downloadFiles.length;
     design.total_files_size_bytes = totalBytes;
 
-    const distinctLabels = this.buildAvailableFormatsFromFiles(downloadFiles);
+    const distinctLabels = this.buildAvailableFormatsFromFiles(downloadFiles, { title: design.title, sku: design.sku }, dictionary);
     if (distinctLabels.length > 0) {
       design.formats = distinctLabels.join(', ');
     }
@@ -686,8 +806,9 @@ class Design {
           }
 
           // Attach zipPackage metadata, file summary & sync formats
-          this.attachZipPackage(design);
-          this.attachFileSummary(design);
+          const keywordDict = await Setting.getFormatKeywordDictionary().catch(() => Setting.getDefaultFormatKeywordDictionary());
+          this.attachZipPackage(design, keywordDict);
+          this.attachFileSummary(design, keywordDict);
           this.normalizePrimaryImage(design);
           this.normalizeStitchCounts(design);
 

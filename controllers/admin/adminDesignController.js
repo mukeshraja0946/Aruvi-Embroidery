@@ -251,6 +251,7 @@ exports.getCreateForm = async (req, res, next) => {
       defaultSku = await Design.getNextSkuForCategory(categories[0].id);
     }
     const siteUsageGuideDefault = await Setting.get('file_usage_guide_default', 'BIG DST - RRR, HSW, UME, Ricoma, Fortever, WOW, SGK, Vidya, Single Head Machines | JEF - USHA 450E, 550E | SMALL DST - Brother V3SE, BP3600, Bernina B700, Pfaff');
+    const formatKeywordDictionary = await Setting.getFormatKeywordDictionary();
     res.render('admin/designs/form', {
       title: 'Add New Embroidery Design - Admin',
       design: null,
@@ -258,7 +259,8 @@ exports.getCreateForm = async (req, res, next) => {
       suggestedReviewCount,
       defaultSku,
       variants: [],
-      siteUsageGuideDefault
+      siteUsageGuideDefault,
+      formatKeywordDictionary
     });
   } catch (err) {
     next(err);
@@ -569,7 +571,12 @@ exports.postCreate = async (req, res, next) => {
             }
 
             if (existing.length === 0) {
-              const defaultFmtLabel = sf.format_label || sf.label || fmt;
+              const rawSfLabel = (sf.format_label || sf.label || '').trim();
+              const cleanSfLabel = (rawSfLabel && rawSfLabel.toUpperCase() !== 'ZIP' && rawSfLabel.toUpperCase() !== 'RAR') ? rawSfLabel : '';
+              const dictForCreate = await Setting.getFormatKeywordDictionary().catch(() => Setting.getDefaultFormatKeywordDictionary());
+              const detectedCreate = !cleanSfLabel ? Design.detectFormatFromFilename(orig, { title, sku: finalSku }, dictForCreate) : null;
+              const defaultFmtLabel = cleanSfLabel || (detectedCreate ? detectedCreate.format_label : null);
+              const defaultFmtGroup = (sf.format_group || '').trim() || (detectedCreate ? detectedCreate.format_group : null);
               logDesignFileInsert('POST /admin/designs/create (postCreate)', designId, { original_name: orig, file_size: sf.file_size, checksum_sha256: chk });
               await db.query(
                 `INSERT INTO design_files (design_id, file_kind, label, format_label, format_group, original_name, storage_key, mime_type, file_name, file_path, file_format, file_size, checksum_sha256, sort_order, is_primary_preview, is_preview)
@@ -578,7 +585,7 @@ exports.postCreate = async (req, res, next) => {
                   designId,
                   defaultFmtLabel,
                   defaultFmtLabel,
-                  sf.format_group || null,
+                  defaultFmtGroup,
                   orig,
                   key,
                   sf.mime_type || 'application/octet-stream',
@@ -732,10 +739,25 @@ exports.getEditForm = async (req, res, next) => {
     const categories = await Category.getAll();
     const variants = await DesignVariant.getAllByDesignId(id);
     const siteUsageGuideDefault = await Setting.get('file_usage_guide_default', 'BIG DST - RRR, HSW, UME, Ricoma, Fortever, WOW, SGK, Vidya, Single Head Machines | JEF - USHA 450E, 550E | SMALL DST - Brother V3SE, BP3600, Bernina B700, Pfaff');
+    const formatKeywordDictionary = await Setting.getFormatKeywordDictionary();
 
     if (!design) {
       req.flash('error', 'Design not found.');
       return res.redirect('/admin/designs');
+    }
+
+    // Pre-detect format_label / format_group for any existing unlabeled rows via Format Keyword Dictionary
+    if (Array.isArray(design.download_files)) {
+      const designCtx = { title: design.title, sku: design.sku };
+      design.download_files.forEach(f => {
+        if (!Design.hasExplicitFormatLabel(f)) {
+          const detected = Design.detectFormatFromFilename(f.original_name || f.file_name || '', designCtx, formatKeywordDictionary);
+          if (detected) {
+            f.detected_format_label = detected.format_label;
+            f.detected_format_group = detected.format_group;
+          }
+        }
+      });
     }
 
     res.render('admin/designs/form', {
@@ -743,7 +765,8 @@ exports.getEditForm = async (req, res, next) => {
       design,
       categories,
       variants: variants || [],
-      siteUsageGuideDefault
+      siteUsageGuideDefault,
+      formatKeywordDictionary
     });
   } catch (err) {
     next(err);
@@ -4423,13 +4446,28 @@ exports.uploadDesignFileComplete = async (req, res) => {
 
       let fileRecord = null;
       const fmtUpper = (ext.replace('.', '') || 'ZIP').toUpperCase();
+      let designCtx = {
+        title: (req.body.designTitle || '').trim(),
+        sku: (req.body.designSku || '').trim()
+      };
+      if (db.isConnected() && designId && (!designCtx.title || !designCtx.sku)) {
+        const dMeta = await db.query('SELECT title, sku FROM designs WHERE id = ? LIMIT 1', [designId]).catch(() => []);
+        if (dMeta && dMeta[0]) {
+          designCtx = { title: dMeta[0].title || designCtx.title, sku: dMeta[0].sku || designCtx.sku };
+        }
+      }
+      const keywordDict = await Setting.getFormatKeywordDictionary().catch(() => Setting.getDefaultFormatKeywordDictionary());
+      const keywordMatch = Design.detectFormatFromFilename(originalName, designCtx, keywordDict);
+      const detectedFmtLabel = label || (keywordMatch ? keywordMatch.format_label : null);
+      const detectedFmtGroup = keywordMatch ? keywordMatch.format_group : (label ? Design.inferFileGroup(label, null, [], keywordDict, originalName, designCtx) : null);
 
       if (db.isConnected() && designId) {
         if (replaceFileId) {
           await db.query(
-            `UPDATE design_files SET original_name = ?, storage_key = ?, file_name = ?, file_path = ?, file_format = ?, file_size = ?, checksum_sha256 = ?, mime_type = ?
+            `UPDATE design_files SET original_name = ?, storage_key = ?, file_name = ?, file_path = ?, file_format = ?, file_size = ?, checksum_sha256 = ?, mime_type = ?,
+             format_label = COALESCE(NULLIF(TRIM(format_label), ''), ?), label = COALESCE(NULLIF(TRIM(label), ''), ?), format_group = COALESCE(NULLIF(TRIM(format_group), ''), ?)
              WHERE id = ? AND design_id = ?`,
-            [originalName, savedPath, originalName, savedPath, fmtUpper, finalSize, checksum, mimeType, replaceFileId, designId]
+            [originalName, savedPath, originalName, savedPath, fmtUpper, finalSize, checksum, mimeType, detectedFmtLabel, detectedFmtLabel, detectedFmtGroup, replaceFileId, designId]
           );
           fileRecord = { id: replaceFileId };
         } else if (existingFileRecord) {
@@ -4441,11 +4479,10 @@ exports.uploadDesignFileComplete = async (req, res) => {
           const nextOrder = sortRes && sortRes[0] ? sortRes[0].next_order : 0;
 
           logDesignFileInsert('POST /admin/api/designs/upload-complete (machine)', designId, { original_name: originalName, file_size: finalSize, checksum_sha256: checksum }, uploadId);
-          const defaultFormatLabel = label || (['ZIP', 'RAR'].includes(fmtUpper) ? null : fmtUpper);
           const insRes = await db.query(
-            `INSERT INTO design_files (design_id, file_kind, label, format_label, original_name, storage_key, mime_type, file_name, file_path, file_format, file_size, checksum_sha256, sort_order, is_primary_preview, is_preview)
-             VALUES (?, 'machine', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)`,
-            [designId, defaultFormatLabel, defaultFormatLabel, originalName, savedPath, mimeType, originalName, savedPath, fmtUpper, finalSize, checksum, nextOrder]
+            `INSERT INTO design_files (design_id, file_kind, label, format_label, format_group, original_name, storage_key, mime_type, file_name, file_path, file_format, file_size, checksum_sha256, sort_order, is_primary_preview, is_preview)
+             VALUES (?, 'machine', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)`,
+            [designId, detectedFmtLabel, detectedFmtLabel, detectedFmtGroup, originalName, savedPath, mimeType, originalName, savedPath, fmtUpper, finalSize, checksum, nextOrder]
           );
           fileRecord = { id: insRes.insertId };
         }
@@ -4453,7 +4490,8 @@ exports.uploadDesignFileComplete = async (req, res) => {
         const syncedFmts = await Design.syncDesignFormats(designId);
       }
 
-      const defaultFormatLabelForRes = label || (['ZIP', 'RAR'].includes(fmtUpper) ? '' : fmtUpper);
+      const defaultFormatLabelForRes = detectedFmtLabel || '';
+      const defaultFormatGroupForRes = detectedFmtGroup || '';
       const resData = {
         success: true,
         fileKind: 'machine',
@@ -4462,7 +4500,7 @@ exports.uploadDesignFileComplete = async (req, res) => {
           original_name: originalName,
           label: defaultFormatLabelForRes,
           format_label: defaultFormatLabelForRes,
-          format_group: '',
+          format_group: defaultFormatGroupForRes,
           storage_key: savedPath,
           file_format: fmtUpper,
           file_size: finalSize,

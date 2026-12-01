@@ -65,10 +65,14 @@ exports.getSettings = async (req, res, next) => {
   try {
     const settings = await Setting.getAll();
     const rzpConfig = await Setting.getRazorpayConfig();
+    const formatKeywordDictionary = Setting.parseFormatKeywordDictionary(settings.format_keyword_dictionary);
+    const defaultFormatKeywordDictionary = Setting.getDefaultFormatKeywordDictionary();
     res.render('admin/settings/index', {
       title: 'Store Settings - Admin',
       settings,
-      rzpConfig
+      rzpConfig,
+      formatKeywordDictionary,
+      defaultFormatKeywordDictionary
     });
   } catch (err) {
     next(err);
@@ -276,6 +280,11 @@ exports.postSettings = async (req, res, next) => {
       } catch (e) {
         updates.feature_cards = b.feature_cards_json;
       }
+    }
+
+    if (b.format_keyword_dictionary_json !== undefined) {
+      const parsedDict = Setting.parseFormatKeywordDictionary(b.format_keyword_dictionary_json);
+      updates.format_keyword_dictionary = JSON.stringify(parsedDict);
     }
 
     // Preloader Settings

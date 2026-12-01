@@ -368,14 +368,14 @@
 
                     function getFormatDisplayLabel(f, fIdx) {
                     if (!f) return '';
+                    if (f.display_label && String(f.display_label).trim()) return String(f.display_label).trim();
                     const rawFmt = (f.format_label && f.format_label.trim()) || '';
                     const isGeneric = (rawFmt.toUpperCase() === 'ZIP' || rawFmt.toUpperCase() === 'RAR');
                     if (rawFmt && !isGeneric) return rawFmt;
                     const alt = (f.label && f.label.trim()) || '';
-                    if (alt && alt.toUpperCase() !== 'ZIP' && alt.toUpperCase() !== 'RAR') return alt;
-                    const rawName = (f.original_name || f.file_name || '').trim();
-                    const base = rawName.replace(/\.[^/.]+$/, '').trim();
-                    if (base) return base;
+                    const orig = (f.original_name || '').trim();
+                    const fn = (f.file_name || '').trim();
+                    if (alt && alt.toUpperCase() !== 'ZIP' && alt.toUpperCase() !== 'RAR' && alt !== orig && alt !== fn) return alt;
                     const ext = (f.file_format || '').trim();
                     if (ext && ext.toUpperCase() !== 'ZIP' && ext.toUpperCase() !== 'RAR') return ext.toUpperCase();
                     return 'Format ' + ((fIdx !== undefined ? fIdx : 0) + 1);
@@ -452,8 +452,9 @@
                                 return sib;
                                 }
                                 }
+                                if (/^Format\s+\d+$/i.test(lbl)) return 'Formats';
                                 const m = lbl.match(/^([^\s(]+)/);
-                                return m ? m[1].trim().toUpperCase() : lbl.toUpperCase();
+                                return m ? m[1].trim().toUpperCase() : 'Formats';
                                 }
 
                                 const explicitGroups = filesList.map(f => (f.format_group ||
@@ -480,7 +481,7 @@
                                         <% groupedFiles[grpName].forEach((f, fIdx)=> { %>
                                           <% const isPurchased=purchasedFileList.includes(f.id); const
                                             isSelected=(defaultSelectedFile && defaultSelectedFile.id===f.id); const
-                                            fLabel=getFormatDisplayLabel(f, fIdx); %>
+                                            fLabel = f.display_label || getFormatDisplayLabel(f, fIdx); %>
                                             <button type="button"
                                               class="variant-pill-btn file-pill-btn <%= isPurchased ? 'is-purchased' : '' %> <%= isSelected ? 'is-selected' : '' %>"
                                               data-file-id="<%= f.id %>" data-file-name="<%= fLabel %>"

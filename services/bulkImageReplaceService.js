@@ -1266,6 +1266,8 @@ class BulkImageReplaceService {
       });
     }
 
+    const keywordDict = await Setting.getFormatKeywordDictionary().catch(() => Setting.getDefaultFormatKeywordDictionary());
+
     // 3. Process each matched design independently
     for (const entry of matchResult.previewList) {
       const dId = entry.designId;
@@ -1541,15 +1543,19 @@ class BulkImageReplaceService {
 
             // Check if there is an existing file of the same normalized name
             const existingNameMatch = currentFiles.find(cf => normalizeKey(cf.original_name || cf.file_name) === normalizeKey(zip.originalName));
+            const kwDetected = Design.detectFormatFromFilename(zip.originalName, { title: design.title, sku: design.sku }, keywordDict);
+            const autoFmtLbl = kwDetected ? kwDetected.format_label : null;
+            const autoFmtGrp = kwDetected ? kwDetected.format_group : null;
 
             if (replacementMode === 'replace_matching' && existingNameMatch) {
               // REPLACE existing matching file
               if (db.isConnected()) {
                 await db.query(
                   `UPDATE design_files 
-                   SET original_name = ?, storage_key = ?, file_name = ?, file_path = ?, file_format = ?, file_size = ?, checksum_sha256 = ?, mime_type = 'application/zip', updated_at = NOW()
+                   SET original_name = ?, storage_key = ?, file_name = ?, file_path = ?, file_format = ?, file_size = ?, checksum_sha256 = ?, mime_type = 'application/zip',
+                   format_label = COALESCE(NULLIF(TRIM(format_label), ''), ?), label = COALESCE(NULLIF(TRIM(label), ''), ?), format_group = COALESCE(NULLIF(TRIM(format_group), ''), ?), updated_at = NOW()
                    WHERE id = ? AND design_id = ?`,
-                  [zip.originalName, storagePath, zip.originalName, storagePath, extUpper, zip.fileSize || 0, zip.checksum || null, existingNameMatch.id, dId]
+                  [zip.originalName, storagePath, zip.originalName, storagePath, extUpper, zip.fileSize || 0, zip.checksum || null, autoFmtLbl, autoFmtLbl, autoFmtGrp, existingNameMatch.id, dId]
                 );
               }
 
@@ -1593,9 +1599,9 @@ class BulkImageReplaceService {
 
                 try {
                   await db.query(
-                    `INSERT INTO design_files (design_id, file_kind, label, original_name, storage_key, mime_type, file_name, file_path, file_format, file_size, checksum_sha256, sort_order, is_primary_preview, is_preview)
-                     VALUES (?, 'machine', ?, ?, ?, 'application/zip', ?, ?, ?, ?, ?, ?, 0, 0)`,
-                    [dId, '', zip.originalName, storagePath, zip.originalName, storagePath, extUpper, zip.fileSize || 0, zip.checksum || null, nextOrder]
+                    `INSERT INTO design_files (design_id, file_kind, label, format_label, format_group, original_name, storage_key, mime_type, file_name, file_path, file_format, file_size, checksum_sha256, sort_order, is_primary_preview, is_preview)
+                     VALUES (?, 'machine', ?, ?, ?, ?, ?, 'application/zip', ?, ?, ?, ?, ?, ?, 0, 0)`,
+                    [dId, autoFmtLbl, autoFmtLbl, autoFmtGrp, zip.originalName, storagePath, zip.originalName, storagePath, extUpper, zip.fileSize || 0, zip.checksum || null, nextOrder]
                   );
                 } catch (insertErr) {
                   if (insertErr.code === 'ER_DUP_ENTRY' || insertErr.errno === 1062) {
@@ -2467,6 +2473,7 @@ class BulkImageReplaceService {
     }
 
     const allDesignIds = groupDesigns.map(d => d.id);
+    const keywordDict = await Setting.getFormatKeywordDictionary().catch(() => Setting.getDefaultFormatKeywordDictionary());
     const newImages = items.filter(f => !f.isZip);
     const newZips = items.filter(f => f.isZip);
 
@@ -2817,12 +2824,16 @@ class BulkImageReplaceService {
             matchedExistingFile = (exRows && exRows.length > 0) ? exRows[0] : null;
           }
 
+          const kwDetected = Design.detectFormatFromFilename(zip.originalName, { title: targetTitle, sku: targetSku }, keywordDict);
+          const autoFmtLbl = kwDetected ? kwDetected.format_label : null;
+          const autoFmtGrp = kwDetected ? kwDetected.format_group : null;
+
           if (matchedExistingFile) {
             if (matchedExistingFile.retired_at === null) {
               // Active match -> Unchanged
               await conn.query(
-                'UPDATE design_files SET sort_order = ?, original_name = ?, file_name = ?, file_format = ?, file_size = ? WHERE id = ?',
-                [zipIdx, zip.originalName, zip.originalName, extUpper, zipSize, matchedExistingFile.id]
+                'UPDATE design_files SET sort_order = ?, original_name = ?, file_name = ?, file_format = ?, file_size = ?, format_label = COALESCE(NULLIF(TRIM(format_label), \'\'), ?), label = COALESCE(NULLIF(TRIM(label), \'\'), ?), format_group = COALESCE(NULLIF(TRIM(format_group), \'\'), ?) WHERE id = ?',
+                [zipIdx, zip.originalName, zip.originalName, extUpper, zipSize, autoFmtLbl, autoFmtLbl, autoFmtGrp, matchedExistingFile.id]
               );
               keptFileIds.push(matchedExistingFile.id);
               unchangedZipsTotal++;
@@ -2845,8 +2856,8 @@ class BulkImageReplaceService {
             } else {
               // Retired match -> Reactivate / Restore
               await conn.query(
-                'UPDATE design_files SET retired_at = NULL, sort_order = ?, original_name = ?, file_name = ?, storage_key = ?, file_path = ?, file_format = ?, file_size = ? WHERE id = ?',
-                [zipIdx, zip.originalName, zip.originalName, storagePath, storagePath, extUpper, zipSize, matchedExistingFile.id]
+                'UPDATE design_files SET retired_at = NULL, sort_order = ?, original_name = ?, file_name = ?, storage_key = ?, file_path = ?, file_format = ?, file_size = ?, format_label = COALESCE(NULLIF(TRIM(format_label), \'\'), ?), label = COALESCE(NULLIF(TRIM(label), \'\'), ?), format_group = COALESCE(NULLIF(TRIM(format_group), \'\'), ?) WHERE id = ?',
+                [zipIdx, zip.originalName, zip.originalName, storagePath, storagePath, extUpper, zipSize, autoFmtLbl, autoFmtLbl, autoFmtGrp, matchedExistingFile.id]
               );
               keptFileIds.push(matchedExistingFile.id);
               restoredZipsTotal++;
@@ -2873,8 +2884,8 @@ class BulkImageReplaceService {
           if (conn) {
             try {
               const [insRes] = await conn.query(
-                'INSERT INTO design_files (design_id, file_name, file_path, storage_key, original_name, file_format, file_size, checksum_sha256, is_preview, is_primary_preview, file_kind, sort_order, mime_type, retired_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, "machine", ?, "application/zip", NULL)',
-                [dId, zip.originalName, storagePath, storagePath, zip.originalName, extUpper, zipSize, zipChecksum, zipIdx]
+                'INSERT INTO design_files (design_id, file_name, file_path, storage_key, original_name, file_format, file_size, checksum_sha256, label, format_label, format_group, is_preview, is_primary_preview, file_kind, sort_order, mime_type, retired_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, "machine", ?, "application/zip", NULL)',
+                [dId, zip.originalName, storagePath, storagePath, zip.originalName, extUpper, zipSize, zipChecksum, autoFmtLbl, autoFmtLbl, autoFmtGrp, zipIdx]
               );
               if (insRes && insRes.insertId) {
                 newFileIds.push(insRes.insertId);
@@ -2905,7 +2916,7 @@ class BulkImageReplaceService {
                 const fbRow = (fbRows && fbRows.length > 0) ? fbRows[0] : null;
                 if (fbRow) {
                   const wasRet = fbRow.retired_at !== null;
-                  await conn.query('UPDATE design_files SET retired_at = NULL, sort_order = ?, original_name = ?, file_name = ?, storage_key = ?, file_path = ?, file_format = ?, file_size = ? WHERE id = ?', [zipIdx, zip.originalName, zip.originalName, storagePath, storagePath, extUpper, zipSize, fbRow.id]);
+                  await conn.query('UPDATE design_files SET retired_at = NULL, sort_order = ?, original_name = ?, file_name = ?, storage_key = ?, file_path = ?, file_format = ?, file_size = ?, format_label = COALESCE(NULLIF(TRIM(format_label), \'\'), ?), label = COALESCE(NULLIF(TRIM(label), \'\'), ?), format_group = COALESCE(NULLIF(TRIM(format_group), \'\'), ?) WHERE id = ?', [zipIdx, zip.originalName, zip.originalName, storagePath, storagePath, extUpper, zipSize, autoFmtLbl, autoFmtLbl, autoFmtGrp, fbRow.id]);
                   keptFileIds.push(fbRow.id);
                   if (wasRet) {
                     restoredZipsTotal++;

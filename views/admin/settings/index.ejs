@@ -1287,6 +1287,67 @@
               <small style="display: block; font-size: 0.74rem; color: var(--admin-text-muted); margin-top: 4px;">Controls whether detected formats (.DST, .PES, .JEF, .EXP) overwrite existing design formats.</small>
             </div>
           </div>
+
+          <!-- Format Keyword Dictionary Editor -->
+          <div style="margin-top: 1.4rem; padding-top: 1.2rem; border-top: 1px dashed var(--admin-border);">
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
+              <div>
+                <label class="form-label-custom" style="display: block; font-size: 0.9rem; font-weight: 700; margin-bottom: 2px;">
+                  <i class="fa-solid fa-book" style="color: #5E35B1; margin-right: 4px;"></i> Format Keyword Dictionary (Auto-Label &amp; Group Rules)
+                </label>
+                <small style="display: block; font-size: 0.76rem; color: var(--admin-text-muted);">
+                  When an uploaded file has no Format/Type Label, the detector strips the design title &amp; SKU and matches the longest keyword below (case-insensitive) to auto-fill its Label and Group.
+                </small>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <button type="button" id="addFormatDictRowBtn" class="btn btn-sm" style="background: #EDE7F6; color: #5E35B1; border: 1px solid #D1C4E9; border-radius: 8px; padding: 6px 12px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+                  <i class="fa-solid fa-plus"></i> Add Rule
+                </button>
+                <button type="button" id="resetFormatDictBtn" class="btn btn-sm" style="background: #FAF6F0; color: var(--admin-text-dark); border: 1px solid var(--admin-border); border-radius: 8px; padding: 6px 12px; font-size: 0.78rem; font-weight: 600; cursor: pointer;">
+                  <i class="fa-solid fa-rotate-left"></i> Reset Defaults
+                </button>
+              </div>
+            </div>
+
+            <%
+              const dictRulesList = (typeof formatKeywordDictionary !== 'undefined' && Array.isArray(formatKeywordDictionary)) ? formatKeywordDictionary : [];
+              const defaultDictJson = JSON.stringify((typeof defaultFormatKeywordDictionary !== 'undefined' && Array.isArray(defaultFormatKeywordDictionary)) ? defaultFormatKeywordDictionary : dictRulesList);
+            %>
+            <input type="hidden" name="format_keyword_dictionary_json" id="formatKeywordDictionaryJson" value='<%= JSON.stringify(dictRulesList) %>'>
+
+            <div style="overflow-x: auto; border: 1px solid var(--admin-border); border-radius: 10px; background: #FAF6F0;">
+              <table id="formatKeywordDictTable" style="width: 100%; border-collapse: collapse; font-size: 0.82rem;">
+                <thead>
+                  <tr style="border-bottom: 1px solid var(--admin-border); background: #F4EFEA;">
+                    <th style="padding: 8px 10px; text-align: left; font-size: 0.74rem; color: var(--admin-text-muted); width: 32%;">KEYWORD IN FILENAME *</th>
+                    <th style="padding: 8px 10px; text-align: left; font-size: 0.74rem; color: var(--admin-text-muted); width: 34%;">CANONICAL FORMAT LABEL *</th>
+                    <th style="padding: 8px 10px; text-align: left; font-size: 0.74rem; color: var(--admin-text-muted); width: 22%;">GROUP *</th>
+                    <th style="padding: 8px 10px; text-align: right; font-size: 0.74rem; color: var(--admin-text-muted); width: 12%;">ACTION</th>
+                  </tr>
+                </thead>
+                <tbody id="formatKeywordDictBody">
+                  <% dictRulesList.forEach((rule) => { %>
+                    <tr class="fmt-dict-row" style="border-bottom: 1px solid #EFE6D9; background: #FFF;">
+                      <td style="padding: 6px 10px;">
+                        <input type="text" class="form-control dict-keyword-inp" value="<%= rule.keyword %>" placeholder="e.g. USHA 550E" style="height: 34px; font-size: 0.8rem; padding: 0 8px;">
+                      </td>
+                      <td style="padding: 6px 10px;">
+                        <input type="text" class="form-control dict-label-inp" value="<%= rule.label %>" placeholder="e.g. JEF USHA 550E" style="height: 34px; font-size: 0.8rem; padding: 0 8px;">
+                      </td>
+                      <td style="padding: 6px 10px;">
+                        <input type="text" class="form-control dict-group-inp" value="<%= rule.group %>" placeholder="e.g. JEF" style="height: 34px; font-size: 0.8rem; padding: 0 8px;">
+                      </td>
+                      <td style="padding: 6px 10px; text-align: right;">
+                        <button type="button" class="btn btn-sm btn-remove-dict-row" title="Remove Rule" style="background: #FFEBEE; color: #C62828; border: none; border-radius: 6px; padding: 5px 9px; cursor: pointer; font-size: 0.76rem;">
+                          <i class="fa-solid fa-trash-can"></i>
+                        </button>
+                      </td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
 
         <!-- Card: "How to Download Your Files" Tutorial Settings -->
@@ -1783,12 +1844,81 @@ Need help? Contact us anytime from the Contact page."><%= (typeof settings !== '
         return false;
       }
 
+      serializeFormatKeywordDictionary();
+
       var saveBtn = document.getElementById('stickySaveBtn');
       if (saveBtn) {
         saveBtn.disabled = true;
         saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving Settings...';
       }
     });
+  });
+
+  var DEFAULT_FORMAT_KEYWORD_DICTIONARY = <%- JSON.stringify((typeof defaultFormatKeywordDictionary !== 'undefined' && Array.isArray(defaultFormatKeywordDictionary)) ? defaultFormatKeywordDictionary : []) %>;
+
+  function serializeFormatKeywordDictionary() {
+    var hidden = document.getElementById('formatKeywordDictionaryJson');
+    var body = document.getElementById('formatKeywordDictBody');
+    if (!hidden || !body) return;
+    var rows = body.querySelectorAll('.fmt-dict-row');
+    var list = [];
+    rows.forEach(function(r) {
+      var kw = (r.querySelector('.dict-keyword-inp')?.value || '').trim();
+      var lbl = (r.querySelector('.dict-label-inp')?.value || '').trim();
+      var grp = (r.querySelector('.dict-group-inp')?.value || '').trim();
+      if (kw && lbl) {
+        list.push({ keyword: kw, label: lbl, group: grp || lbl.split(/[\s(]+/)[0].toUpperCase() });
+      }
+    });
+    hidden.value = JSON.stringify(list);
+  }
+
+  function createFormatDictRow(rule) {
+    var tr = document.createElement('tr');
+    tr.className = 'fmt-dict-row';
+    tr.style.cssText = 'border-bottom: 1px solid #EFE6D9; background: #FFF;';
+    tr.innerHTML =
+      '<td style="padding: 6px 10px;"><input type="text" class="form-control dict-keyword-inp" placeholder="e.g. USHA 550E" style="height: 34px; font-size: 0.8rem; padding: 0 8px;"></td>' +
+      '<td style="padding: 6px 10px;"><input type="text" class="form-control dict-label-inp" placeholder="e.g. JEF USHA 550E" style="height: 34px; font-size: 0.8rem; padding: 0 8px;"></td>' +
+      '<td style="padding: 6px 10px;"><input type="text" class="form-control dict-group-inp" placeholder="e.g. JEF" style="height: 34px; font-size: 0.8rem; padding: 0 8px;"></td>' +
+      '<td style="padding: 6px 10px; text-align: right;"><button type="button" class="btn btn-sm btn-remove-dict-row" title="Remove Rule" style="background: #FFEBEE; color: #C62828; border: none; border-radius: 6px; padding: 5px 9px; cursor: pointer; font-size: 0.76rem;"><i class="fa-solid fa-trash-can"></i></button></td>';
+    tr.querySelector('.dict-keyword-inp').value = (rule && rule.keyword) || '';
+    tr.querySelector('.dict-label-inp').value = (rule && rule.label) || '';
+    tr.querySelector('.dict-group-inp').value = (rule && rule.group) || '';
+    return tr;
+  }
+
+  document.addEventListener('DOMContentLoaded', function() {
+    var dictBody = document.getElementById('formatKeywordDictBody');
+    var addBtn = document.getElementById('addFormatDictRowBtn');
+    var resetBtn = document.getElementById('resetFormatDictBtn');
+    if (dictBody) {
+      dictBody.addEventListener('input', serializeFormatKeywordDictionary);
+      dictBody.addEventListener('click', function(e) {
+        var remBtn = e.target.closest('.btn-remove-dict-row');
+        if (remBtn) {
+          var row = remBtn.closest('.fmt-dict-row');
+          if (row) row.remove();
+          serializeFormatKeywordDictionary();
+        }
+      });
+    }
+    if (addBtn && dictBody) {
+      addBtn.addEventListener('click', function() {
+        var newRow = createFormatDictRow({ keyword: '', label: '', group: '' });
+        dictBody.appendChild(newRow);
+        newRow.querySelector('.dict-keyword-inp')?.focus();
+      });
+    }
+    if (resetBtn && dictBody) {
+      resetBtn.addEventListener('click', function() {
+        dictBody.innerHTML = '';
+        (DEFAULT_FORMAT_KEYWORD_DICTIONARY || []).forEach(function(rule) {
+          dictBody.appendChild(createFormatDictRow(rule));
+        });
+        serializeFormatKeywordDictionary();
+      });
+    }
   });
 
   function previewImg(input, targetId) {
