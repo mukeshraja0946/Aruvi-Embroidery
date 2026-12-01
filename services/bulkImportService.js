@@ -71,8 +71,8 @@ class BulkImportService {
       { 'Field Name': 'Status', 'Required': 'NO', 'Description': '"Active" or "Draft" (default: Active).' },
       { 'Field Name': 'Preview Image Filename', 'Required': 'RECOMMENDED', 'Description': 'Exact filename of primary preview photo (e.g. AED-01.jpg). Supports spaces.' },
       { 'Field Name': 'Extra Image Filenames', 'Required': 'NO', 'Description': 'Filenames of additional preview images, separated by | or ; (e.g. AED-01_2.png | AED-01_back.jpg).' },
-      { 'Field Name': 'Machine ZIP Filename', 'Required': 'RECOMMENDED', 'Description': 'Exact filename of primary machine file or ZIP (e.g. AED-01.zip). Supports spaces.' },
-      { 'Field Name': 'Extra File Filenames', 'Required': 'NO', 'Description': 'Filenames of additional downloadable machine files, separated by | or ; (e.g. AED-01_2.zip | AED-01_dst.zip).' }
+      { 'Field Name': 'Machine ZIP Filename', 'Required': 'RECOMMENDED', 'Description': 'Exact filename of primary machine file or ZIP (e.g. AED-01.zip or DST.zip). Descriptive filenames (beyond bare SKU) automatically set format label & group.' },
+      { 'Field Name': 'Extra File Filenames', 'Required': 'NO', 'Description': "In 'Extra Files Filenames', name each file exactly as you want its format option to appear to customers (e.g. 'JEF (USHA 450E).zip'), separated by | for multiple files. The text before the extension becomes the selectable format label; the first word becomes its group automatically." }
     ];
 
     const wb = XLSX.utils.book_new();
@@ -264,7 +264,7 @@ class BulkImportService {
     const previewImageAliases = ['preview image filename', 'preview image', 'image filename', 'image', 'preview file', 'image name', 'photo filename'];
     const extraImageAliases = ['extra image filenames', 'extra image filename', 'extra images', 'extra image files', 'additional images', 'additional image filenames', 'extra photos'];
     const machineZipAliases = ['machine zip filename', 'machine file', 'zip filename', 'machine zip', 'zip file', 'embroidery file', 'file filename'];
-    const extraFileAliases = ['extra file filenames', 'extra file filename', 'extra files', 'extra file', 'additional files', 'additional file filenames', 'extra zip filenames', 'additional zip filenames', 'additional machine files'];
+    const extraFileAliases = ['extra file filenames', 'extra files filenames', 'extra file filename', 'extra files filename', 'extra files', 'extra file', 'additional files', 'additional file filenames', 'extra zip filenames', 'additional zip filenames', 'additional machine files'];
 
     const stitchFrontAliases = ['stitch front', 'front stitch', 'front stitches', 'stitch_count_front', 'stitch count front', 'front'];
     const stitchBackAliases = ['stitch back', 'back stitch', 'back stitches', 'stitch_count_back', 'stitch count back', 'back'];
@@ -602,10 +602,63 @@ class BulkImportService {
   }
 
   /**
+   * Extracts a deliberate customer-facing format_label from an imported machine filename.
+   * Returns null for plain SKU-based or generic numeric filenames (e.g. "AED-BLO-362.zip", "AED-BLO-362_2.zip")
+   * so those fall back to legacy behavior.
+   * Returns the filename without extension for descriptive names (e.g. "JEF (USHA 450E).zip" -> "JEF (USHA 450E)").
+   */
+  extractFormatLabelFromImportFilename(filename, sku = '') {
+    const raw = path.basename(String(filename || '').trim());
+    if (!raw) return null;
+
+    const ext = path.extname(raw);
+    const stem = (ext ? raw.slice(0, -ext.length) : raw).trim();
+    if (!stem) return null;
+
+    const upperStem = stem.toUpperCase();
+    // Ignore pure numbers or generic archive/file placeholders
+    if (/^\d+$/.test(stem)) return null;
+    if (/^(ZIP|RAR|FILE|DESIGN|ARCHIVE|PACKAGE|UPLOAD)[\s_\-]*\d*$/i.test(stem)) return null;
+
+    // Check against the design's SKU (bare SKU or SKU + numeric/copy suffix like AED-BLO-362_2, AED-BLO-362 (2))
+    const cleanSku = String(sku || '').trim();
+    if (cleanSku) {
+      const normSku = this.normalizeKey(cleanSku);
+      const normStem = this.normalizeKey(stem);
+      if (normStem === normSku) return null;
+
+      // Strip SKU prefix allowing flexible separators (-, _, space)
+      const escapedTokens = cleanSku.split(/[\s\-_]+/).filter(Boolean).map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+      if (escapedTokens.length > 0) {
+        const skuPattern = new RegExp('^' + escapedTokens.join('[\\s\\-_]*') + '(.*)$', 'i');
+        const m = stem.match(skuPattern);
+        if (m) {
+          const remainder = (m[1] || '').trim();
+          // If remainder is empty or just numeric/index/copy marker (e.g. "_2", "-1", "(2)", "part 2"), it is plain SKU-based
+          if (!remainder || /^[\s_\-\(\)]*(?:file|part|copy|extra|v)?\d+[\)\s]*$/i.test(remainder)) {
+            return null;
+          }
+        }
+      }
+    }
+
+    // Also catch standard SKU pattern without spaces/parens even if SKU differed slightly (e.g. AED-BLO-362_2)
+    if (/^[A-Z]{2,8}(?:[-_][A-Z0-9]{1,8})*[-_]\d+(?:[-_\s]*(?:file|part|copy|extra|v)?\d+)?$/i.test(stem)) {
+      return null;
+    }
+
+    // Must contain at least one letter to be a meaningful format label
+    if (!/[a-zA-Z]/.test(upperStem)) return null;
+
+    return stem;
+  }
+
+  /**
    * Step 2: Upload assets in small batches (5-10 files), matching by exact filename or SKU to import_job_items.
    */
   async processAssetBatch(batchId, files) {
     if (!db.isConnected()) await db.initPool();
+    await this.ensureJobItemColumns();
 
     const [job] = await db.query('SELECT * FROM `import_jobs` WHERE `batch_id` = ?', [batchId]);
     if (!job) {
@@ -742,19 +795,40 @@ class BulkImportService {
         });
 
         if (matchedItem) {
+          const existingDeliberate = this.extractFormatLabelFromImportFilename(matchedItem.file_filename, matchedItem.sku);
+          const uploadedDeliberate = this.extractFormatLabelFromImportFilename(file.originalname, matchedItem.sku);
+          const storedName = (existingDeliberate && !uploadedDeliberate) ? matchedItem.file_filename : file.originalname;
           await db.query(
             'UPDATE `import_job_items` SET `file_stored_path` = ?, `file_matched` = 1, `file_filename` = ? WHERE `id` = ?',
-            [savedPath, file.originalname, matchedItem.id]
+            [savedPath, storedName, matchedItem.id]
           );
           matchedItem.file_matched = 1;
+          matchedItem.file_filename = storedName;
           matchedFiles++;
           uploadedAssetResults.push({ filename: file.originalname, status: 'matched', type: 'machine', sku: matchedItem.sku, rowNo: matchedItem.row_no });
         } else {
           // Check Extra File Filenames
+          let matchedSpecEntry = null;
+          let matchedSpecIdx = -1;
           let matchedExtraItem = items.find(it => {
             if (!it.extra_file_filenames) return false;
-            const extraList = it.extra_file_filenames.split(/[|;]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
-            return extraList.includes(uploadOrigName.toLowerCase()) || extraList.includes(uploadBase.toLowerCase());
+            const rawEntries = it.extra_file_filenames.split(/[|;]+/).map(s => s.trim()).filter(Boolean);
+            for (let idx = 0; idx < rawEntries.length; idx++) {
+              const entry = rawEntries[idx];
+              const entryLower = entry.toLowerCase();
+              const entryExt = path.extname(entry);
+              const entryBase = (entryExt ? entry.slice(0, -entryExt.length) : entry).trim().toLowerCase();
+              if (
+                entryLower === uploadOrigName.toLowerCase() ||
+                entryLower === uploadBase.toLowerCase() ||
+                entryBase === uploadBase.toLowerCase()
+              ) {
+                matchedSpecEntry = entry;
+                matchedSpecIdx = idx;
+                return true;
+              }
+            }
+            return false;
           });
 
           if (matchedExtraItem) {
@@ -763,7 +837,23 @@ class BulkImportService {
               if (matchedExtraItem.extra_files_stored) storedList = JSON.parse(matchedExtraItem.extra_files_stored);
             } catch (e) {}
             if (!Array.isArray(storedList)) storedList = [];
-            storedList.push({ filename: file.originalname, path: savedPath, size: file.size, format: ext.replace('.', '').toUpperCase() });
+            const entryObj = {
+              filename: file.originalname,
+              specName: matchedSpecEntry || file.originalname,
+              sortOrder: matchedSpecIdx >= 0 ? matchedSpecIdx + 1 : storedList.length + 1,
+              path: savedPath,
+              size: file.size,
+              format: ext.replace('.', '').toUpperCase()
+            };
+            const existingIdx = storedList.findIndex(x =>
+              (x.filename && x.filename.toLowerCase() === file.originalname.toLowerCase()) ||
+              (x.specName && entryObj.specName && x.specName.toLowerCase() === entryObj.specName.toLowerCase())
+            );
+            if (existingIdx >= 0) {
+              storedList[existingIdx] = entryObj;
+            } else {
+              storedList.push(entryObj);
+            }
             matchedExtraItem.extra_files_stored = JSON.stringify(storedList);
 
             await db.query(
@@ -983,7 +1073,7 @@ class BulkImportService {
                   await db.query(
                     `INSERT INTO \`design_files\` 
                       (\`design_id\`, \`file_kind\`, \`label\`, \`original_name\`, \`storage_key\`, \`mime_type\`, \`file_size\`, \`checksum_sha256\`, \`sort_order\`, \`is_primary_preview\`, \`file_name\`, \`file_path\`, \`file_format\`, \`is_preview\`) 
-                     VALUES (?, 'image', 'Gallery Preview', ?, ?, 'image/jpeg', ?, '', ?, 0, ?, ?, 'JPG', 1)`,
+                     VALUES (?, 'image', 'Gallery Preview', ?, ?, 'image/jpeg', ?, NULL, ?, 0, ?, ?, 'JPG', 1)`,
                     [targetDesignId, exImg.filename || 'extra.jpg', exImg.url, exImg.size || 0, imgOrder, exImg.filename || 'extra.jpg', exImg.url]
                   );
                   imgOrder++;
@@ -995,14 +1085,33 @@ class BulkImportService {
           }
 
           // 4. Attach matched primary machine design file
+          const siblingGroups = [];
+          let hasDeliberateFormatLabels = false;
+
           if (item.file_stored_path) {
-            const fileExt = path.extname(item.file_filename || '').replace('.', '').toUpperCase() || 'ZIP';
+            const primaryName = item.file_filename || `${finalSku}.zip`;
+            const fileExt = path.extname(primaryName).replace('.', '').toUpperCase() || 'ZIP';
+            const primaryFmtLabel = this.extractFormatLabelFromImportFilename(primaryName, finalSku);
+            const primaryFmtGroup = primaryFmtLabel ? Design.inferFileGroup(primaryFmtLabel, null, siblingGroups) : null;
+            if (primaryFmtLabel) hasDeliberateFormatLabels = true;
+            if (primaryFmtGroup) siblingGroups.push(primaryFmtGroup);
+
             await db.query("DELETE FROM `design_files` WHERE `design_id` = ? AND (file_kind != 'image' OR is_preview = 0)", [targetDesignId]);
             await db.query(
               `INSERT INTO \`design_files\` 
-                (\`design_id\`, \`file_kind\`, \`label\`, \`original_name\`, \`storage_key\`, \`mime_type\`, \`file_size\`, \`checksum_sha256\`, \`sort_order\`, \`is_primary_preview\`, \`file_name\`, \`file_path\`, \`file_format\`, \`is_preview\`) 
-               VALUES (?, 'machine', ?, ?, ?, 'application/octet-stream', 0, '', 0, 0, ?, ?, ?, 0)`,
-              [targetDesignId, item.file_filename || `${finalSku}.zip`, item.file_filename || `${finalSku}.zip`, item.file_stored_path, item.file_filename || `${finalSku}.zip`, item.file_stored_path, fileExt]
+                (\`design_id\`, \`file_kind\`, \`label\`, \`format_label\`, \`format_group\`, \`original_name\`, \`storage_key\`, \`mime_type\`, \`file_size\`, \`checksum_sha256\`, \`sort_order\`, \`is_primary_preview\`, \`file_name\`, \`file_path\`, \`file_format\`, \`is_preview\`) 
+               VALUES (?, 'machine', ?, ?, ?, ?, ?, 'application/octet-stream', 0, NULL, 0, 0, ?, ?, ?, 0)`,
+              [
+                targetDesignId,
+                primaryFmtLabel || primaryName,
+                primaryFmtLabel,
+                primaryFmtGroup,
+                primaryName,
+                item.file_stored_path,
+                primaryName,
+                item.file_stored_path,
+                fileExt
+              ]
             );
           }
 
@@ -1011,22 +1120,56 @@ class BulkImportService {
             try {
               const extraFils = JSON.parse(item.extra_files_stored);
               if (Array.isArray(extraFils)) {
+                const orderedExtras = [...extraFils].sort((a, b) => (a.sortOrder || 999) - (b.sortOrder || 999));
                 let sortOrd = 1;
-                for (const exFil of extraFils) {
+                for (const exFil of orderedExtras) {
                   if (!exFil.path) continue;
                   const fmt = exFil.format || path.extname(exFil.filename || '').replace('.', '').toUpperCase() || 'ZIP';
-                  await db.query(
-                    `INSERT INTO \`design_files\` 
-                      (\`design_id\`, \`file_kind\`, \`label\`, \`original_name\`, \`storage_key\`, \`mime_type\`, \`file_size\`, \`checksum_sha256\`, \`sort_order\`, \`is_primary_preview\`, \`file_name\`, \`file_path\`, \`file_format\`, \`is_preview\`) 
-                     VALUES (?, 'machine', ?, ?, ?, 'application/octet-stream', ?, '', ?, 0, ?, ?, ?, 0)`,
-                    [targetDesignId, exFil.filename || `File ${sortOrd}`, exFil.filename || 'file', exFil.path, exFil.size || 0, sortOrd, exFil.filename || 'file', exFil.path, fmt]
+                  const sourceSpecName = exFil.specName || exFil.filename || '';
+                  const exFmtLabel = this.extractFormatLabelFromImportFilename(sourceSpecName, finalSku);
+                  const exFmtGroup = exFmtLabel ? Design.inferFileGroup(exFmtLabel, null, siblingGroups) : null;
+                  if (exFmtLabel) hasDeliberateFormatLabels = true;
+                  if (exFmtGroup) siblingGroups.push(exFmtGroup);
+
+                  const existingExtra = await db.query(
+                    "SELECT `id` FROM `design_files` WHERE `design_id` = ? AND `storage_key` = ? AND `is_preview` = 0 LIMIT 1",
+                    [targetDesignId, exFil.path]
                   );
+                  if (existingExtra && existingExtra.length > 0) {
+                    await db.query(
+                      "UPDATE `design_files` SET `label` = ?, `format_label` = ?, `format_group` = ?, `sort_order` = ? WHERE `id` = ?",
+                      [exFmtLabel || exFil.filename || `File ${sortOrd}`, exFmtLabel, exFmtGroup, sortOrd, existingExtra[0].id]
+                    );
+                  } else {
+                    await db.query(
+                      `INSERT INTO \`design_files\` 
+                        (\`design_id\`, \`file_kind\`, \`label\`, \`format_label\`, \`format_group\`, \`original_name\`, \`storage_key\`, \`mime_type\`, \`file_size\`, \`checksum_sha256\`, \`sort_order\`, \`is_primary_preview\`, \`file_name\`, \`file_path\`, \`file_format\`, \`is_preview\`) 
+                       VALUES (?, 'machine', ?, ?, ?, ?, ?, 'application/octet-stream', ?, NULL, ?, 0, ?, ?, ?, 0)`,
+                      [
+                        targetDesignId,
+                        exFmtLabel || exFil.filename || `File ${sortOrd}`,
+                        exFmtLabel,
+                        exFmtGroup,
+                        exFil.filename || 'file',
+                        exFil.path,
+                        exFil.size || 0,
+                        sortOrd,
+                        exFil.filename || 'file',
+                        exFil.path,
+                        fmt
+                      ]
+                    );
+                  }
                   sortOrd++;
                 }
               }
             } catch (exErr) {
               console.warn(`[Bulk Import] extra_files_stored warning for design #${targetDesignId}:`, exErr.message);
             }
+          }
+
+          if (hasDeliberateFormatLabels) {
+            await Design.syncDesignFormats(targetDesignId);
           }
 
           importedCount++;

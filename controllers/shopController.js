@@ -325,24 +325,21 @@ exports.getDesignDetail = async (req, res, next) => {
       ) || [];
     }
 
-    // Available Formats built dynamically from distinct format_label values
-    const rawFmtLabels = downloadFiles.map((f, idx) => {
-      const rawFmt = (f.format_label && f.format_label.trim()) || '';
-      const isGeneric = (rawFmt.toUpperCase() === 'ZIP' || rawFmt.toUpperCase() === 'RAR');
-      if (rawFmt && !isGeneric) return rawFmt;
-      const alt = (f.label && f.label.trim()) || '';
-      if (alt && alt.toUpperCase() !== 'ZIP' && alt.toUpperCase() !== 'RAR') return alt;
-      const rawName = (f.original_name || f.file_name || '').trim();
-      const base = rawName.replace(/\.[^/.]+$/, '').trim();
-      if (base) return base;
-      const ext = (f.file_format || (f.file_name ? f.file_name.split('.').pop() : '') || '').trim();
-      if (ext && ext.toUpperCase() !== 'ZIP' && ext.toUpperCase() !== 'RAR') return ext.toUpperCase();
-      return null;
-    }).filter(Boolean);
-    const distinctFmtLabels = [...new Set(rawFmtLabels)];
+    // Available Formats built dynamically from each file's format_label (never injecting group names)
+    const distinctFmtLabels = Design.buildAvailableFormatsFromFiles(downloadFiles);
     if (distinctFmtLabels.length > 0) {
       design.formats = distinctFmtLabels.join(', ');
     }
+
+    // Resolve grouping for each file (explicit group -> sibling match -> leading word before space or "(")
+    const explicitSiblingGroups = downloadFiles
+      .map(f => (f.format_group || '').trim())
+      .filter(Boolean);
+    downloadFiles.forEach((f, idx) => {
+      const dispLabel = Design.getFileDisplayLabel(f, idx);
+      f.display_label = dispLabel;
+      f.resolved_group = Design.inferFileGroup(dispLabel, f.format_group, explicitSiblingGroups);
+    });
 
     let purchasedFileIds = [];
     if (req.user) {
@@ -440,7 +437,7 @@ exports.getDesignApi = async (req, res, next) => {
       type: (f.file_format || '').toUpperCase(),
       size: f.file_size,
       path: f.file_path,
-      isPreview: Boolean(f.is_preview || ['PNG','JPG','JPEG','WEBP'].includes((f.file_format || '').toUpperCase()))
+      isPreview: Boolean(f.is_preview || ['PNG', 'JPG', 'JPEG', 'WEBP'].includes((f.file_format || '').toUpperCase()))
     }));
 
     const category = design.category_id ? {
@@ -576,7 +573,7 @@ exports.downloadPreviewPng = async (req, res, next) => {
     // 2. Serve direct preview image file without sharp re-compression or loss
     console.warn(`[Original Download Notice]: Design ID ${design.id} (${design.sku || design.title}) has no stored original on disk. Serving preview quality fallback.`);
     if (db.isConnected()) {
-      db.query('UPDATE designs SET needs_reupload = 1 WHERE id = ?', [design.id]).catch(() => {});
+      db.query('UPDATE designs SET needs_reupload = 1 WHERE id = ?', [design.id]).catch(() => { });
     }
 
     const reqImgUrl = req.query.imgUrl || design.primary_image || '/public/images/placeholder-preview.png';
@@ -680,7 +677,7 @@ exports.downloadPreviewImageRoute = async (req, res, next) => {
               originalName = imgRow.original_name;
             }
           }
-        } catch (_) {}
+        } catch (_) { }
       }
 
       if (!origPath) {
@@ -707,7 +704,7 @@ exports.downloadPreviewImageRoute = async (req, res, next) => {
     // Log notice and ensure needs_reupload flag is set for the Admin Original Files Check report
     console.warn(`[Original Download Notice]: Design ID ${design.id} (${design.sku || design.title}) has no stored original on disk. Serving preview quality fallback.`);
     if (db.isConnected()) {
-      db.query('UPDATE designs SET needs_reupload = 1 WHERE id = ?', [design.id]).catch(() => {});
+      db.query('UPDATE designs SET needs_reupload = 1 WHERE id = ?', [design.id]).catch(() => { });
     }
 
     // Otherwise find the preview image file and stream it directly

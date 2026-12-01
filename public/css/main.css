@@ -10894,33 +10894,40 @@ a.site-feature-card:focus-visible,
 
 .variant-pills-container {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  width: 100%;
 }
 
 .format-group-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  max-width: 100%;
 }
 
 .format-group-heading {
-  font-size: 0.74rem;
-  font-weight: 700;
+  font-size: 0.72rem;
+  font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.5px;
   color: var(--text-muted, #7A6F68);
   margin: 0;
   line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .variant-pills-grid {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 10px;
+  gap: 6px 8px;
   margin: 0;
   padding: 0;
+  max-width: 100%;
 }
 
 .variant-pill-btn {
@@ -11028,11 +11035,19 @@ a.site-feature-card:focus-visible,
 }
 
 @media (max-width: 480px) {
+  .variant-pills-container {
+    gap: 8px 10px;
+  }
+  .format-group-row {
+    gap: 5px 6px;
+  }
   .variant-pills-grid {
     gap: 6px;
   }
   .variant-pill-btn {
     padding: 7px 11px;
     font-size: 0.82rem;
+    white-space: normal;
+    text-align: center;
   }
 }

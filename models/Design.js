@@ -246,11 +246,11 @@ class Design {
 
             try {
               const mFiles = await db.query(
-                'SELECT format_label, label, file_format, file_name FROM design_files WHERE design_id = ? AND file_kind != "image" AND is_preview = 0 ORDER BY sort_order ASC, id ASC',
+                'SELECT format_label, label, file_format, original_name, file_name FROM design_files WHERE design_id = ? AND file_kind != "image" AND is_preview = 0 ORDER BY sort_order ASC, id ASC',
                 [d.id]
               );
               if (mFiles && mFiles.length > 0) {
-                const distinctLabels = [...new Set(mFiles.map(f => (f.format_label || f.label || f.file_format || (f.file_name ? f.file_name.split('.').pop() : '') || '').trim()).filter(Boolean))];
+                const distinctLabels = this.buildAvailableFormatsFromFiles(mFiles);
                 d.formats = distinctLabels.length > 0 ? distinctLabels.join(', ') : (d.formats || '');
               } else {
                 d.formats = d.formats || '';
@@ -283,8 +283,8 @@ class Design {
 
     if (search) {
       const q = search.toLowerCase();
-      filtered = filtered.filter(d => 
-        (d.title && d.title.toLowerCase().includes(q)) || 
+      filtered = filtered.filter(d =>
+        (d.title && d.title.toLowerCase().includes(q)) ||
         (d.tags && d.tags.toLowerCase().includes(q)) ||
         (d.sku && d.sku.toLowerCase().includes(q)) ||
         (d.category_name && d.category_name.toLowerCase().includes(q))
@@ -323,7 +323,7 @@ class Design {
     for (const d of filtered) {
       this.normalizePrimaryImage(d);
       this.normalizeStitchCounts(d);
-      const mFiles = (d.files || []).filter(f => !f.is_preview && !['PNG','JPG','JPEG','WEBP','IMAGE'].includes((f.file_format||'').toUpperCase()));
+      const mFiles = (d.files || []).filter(f => !f.is_preview && !['PNG', 'JPG', 'JPEG', 'WEBP', 'IMAGE'].includes((f.file_format || '').toUpperCase()));
       if (mFiles.length > 0) {
         d.formats = [...new Set(mFiles.map(f => (f.file_format || f.file_name.split('.').pop() || '').toUpperCase()).filter(Boolean))].join(', ');
       } else {
@@ -368,21 +368,116 @@ class Design {
     };
   }
 
+  static getFileDisplayLabel(f, idx = 0) {
+    if (!f) return '';
+    const rawFmt = (f.format_label && String(f.format_label).trim()) || '';
+    const isGenericFmt = (rawFmt.toUpperCase() === 'ZIP' || rawFmt.toUpperCase() === 'RAR');
+    if (rawFmt && !isGenericFmt) return rawFmt;
+
+    const alt = (f.label && String(f.label).trim()) || '';
+    const isGenericAlt = (alt.toUpperCase() === 'ZIP' || alt.toUpperCase() === 'RAR');
+    if (alt && !isGenericAlt) return alt;
+
+    const rawName = (f.original_name || f.file_name || '').trim();
+    const base = rawName.replace(/\.[^/.]+$/, '').trim();
+    if (base) return base;
+
+    const ext = (f.file_format || (f.file_name ? f.file_name.split('.').pop() : '') || '').trim();
+    if (ext && ext.toUpperCase() !== 'ZIP' && ext.toUpperCase() !== 'RAR') return ext.toUpperCase();
+
+    return 'Format ' + ((idx !== undefined ? idx : 0) + 1);
+  }
+
+  /**
+   * Infers format_group for a file when explicit group is empty:
+   * 1. Use explicit format_group if provided.
+   * 2. Prefer matching an existing sibling group used on the same design (e.g. sibling has "JEF", label starts with "JEF").
+   * 3. Otherwise take the leading word before the first space or "(" character (e.g. "JEF (USHA 550E)" -> "JEF", "SMALL DST" -> "SMALL").
+   */
+  static inferFileGroup(label, explicitGroup = null, existingSiblingGroups = []) {
+    const exp = explicitGroup !== null && explicitGroup !== undefined ? String(explicitGroup).trim() : '';
+    if (exp) return exp;
+
+    const lbl = String(label || '').trim();
+    if (!lbl) return 'OTHER';
+
+    const uniqueSiblings = [...new Set(
+      (existingSiblingGroups || []).map(g => String(g || '').trim()).filter(Boolean)
+    )].sort((a, b) => b.length - a.length);
+
+    const upperLbl = lbl.toUpperCase();
+    for (const sib of uniqueSiblings) {
+      const upperSib = sib.toUpperCase();
+      if (upperLbl === upperSib) return sib;
+      if (upperLbl.startsWith(upperSib)) {
+        const nextChar = upperLbl.charAt(upperSib.length);
+        if (/[\s(\-_\/]/.test(nextChar)) {
+          return sib;
+        }
+      }
+    }
+
+    const match = lbl.match(/^([^\s(]+)/);
+    const token = match ? match[1].trim() : lbl;
+    return token ? token.toUpperCase() : 'OTHER';
+  }
+
+  /**
+   * Builds Available Formats list directly from design_files rows:
+   * - One entry per machine file (de-duplicated only when two files have the identical label).
+   * - Uses each file's own format_label (never injecting group names as separate pills, never dropping a file's label).
+   */
+  static buildAvailableFormatsFromFiles(files) {
+    if (!Array.isArray(files) || files.length === 0) return [];
+    const machineFiles = files.filter(f => f && f.file_kind !== 'image' && f.is_preview !== 1 && f.is_preview !== true);
+    if (machineFiles.length === 0) return [];
+
+    const labels = [];
+    for (let i = 0; i < machineFiles.length; i++) {
+      const f = machineFiles[i];
+      const rawFmt = (f.format_label && String(f.format_label).trim()) || '';
+      const isGenericFmt = (rawFmt.toUpperCase() === 'ZIP' || rawFmt.toUpperCase() === 'RAR');
+      if (rawFmt && !isGenericFmt) {
+        labels.push(rawFmt);
+        continue;
+      }
+
+      const alt = (f.label && String(f.label).trim()) || '';
+      const isGenericAlt = (alt.toUpperCase() === 'ZIP' || alt.toUpperCase() === 'RAR');
+      // Only treat label as format label if it isn't just a raw archive filename when single-file legacy
+      const origBase = (f.original_name || f.file_name || '').replace(/\.[^/.]+$/, '').trim();
+      if (alt && !isGenericAlt && (machineFiles.length >= 2 || (alt !== f.file_name && alt !== f.original_name))) {
+        labels.push(alt);
+        continue;
+      }
+
+      if (machineFiles.length >= 2) {
+        // Multi-file: never drop a file's slot; fall back to filename stem or extension
+        if (origBase) {
+          labels.push(origBase);
+        } else {
+          labels.push(this.getFileDisplayLabel(f, i));
+        }
+      }
+    }
+
+    return [...new Set(labels.filter(Boolean))];
+  }
+
   static async syncDesignFormats(designId) {
     if (!db.isConnected()) return '';
     const files = await db.query(
-      'SELECT id, format_label, label, file_format, file_name, file_path, is_preview FROM design_files WHERE design_id = ? AND file_kind != "image" AND is_preview = 0 ORDER BY sort_order ASC, id ASC',
+      'SELECT id, format_label, label, format_group, file_format, original_name, file_name, file_path, is_preview FROM design_files WHERE design_id = ? AND file_kind != "image" AND is_preview = 0 ORDER BY sort_order ASC, id ASC',
       [designId]
     );
     if (!files || files.length === 0) {
       return '';
     }
 
-    // 1. Prefer explicit admin format_labels or labels
-    const rawLabels = files.map(f => (f.format_label || f.label || '').trim()).filter(Boolean);
-    let distinctLabels = [...new Set(rawLabels)];
+    // 1. Build directly from each file's own format_label (never injecting group names, never dropping labels)
+    let distinctLabels = this.buildAvailableFormatsFromFiles(files);
 
-    // 2. If no explicit format labels, inspect ZIP contents or extensions
+    // 2. If single legacy archive has no explicit format_label, inspect ZIP contents or extensions
     if (distinctLabels.length === 0) {
       const zipFile = files.find(f => (f.file_format || '').toUpperCase() === 'ZIP' || (f.file_name || '').toLowerCase().endsWith('.zip'));
       if (zipFile && zipFile.file_path) {
@@ -399,13 +494,13 @@ class Design {
             if (machineEntries.length > 0) {
               distinctLabels = [...new Set(machineEntries.map(e => path.extname(e.entryName).toLowerCase().replace('.', '').toUpperCase()))];
             }
-          } catch (e) {}
+          } catch (e) { }
         }
       }
     }
 
     if (distinctLabels.length === 0) {
-      distinctLabels = [...new Set(files.map(f => (f.file_format || (f.file_name ? f.file_name.split('.').pop() : '') || '').toUpperCase()))].filter(f => f && f !== 'ZIP');
+      distinctLabels = [...new Set(files.map(f => (f.file_format || (f.file_name ? f.file_name.split('.').pop() : '') || '').toUpperCase()))].filter(f => f && f !== 'ZIP' && f !== 'RAR');
     }
 
     if (distinctLabels.length > 0) {
@@ -477,7 +572,12 @@ class Design {
         file_size: zipFile.file_size || 0
       };
 
-      design.formats = detectedFormats.join(', ');
+      const explicitBuiltLabels = this.buildAvailableFormatsFromFiles(machineFiles);
+      if (explicitBuiltLabels.length > 0) {
+        design.formats = explicitBuiltLabels.join(', ');
+      } else {
+        design.formats = detectedFormats.join(', ');
+      }
     } else {
       const existingFmts = (design.formats && design.formats !== 'ZIP' && design.formats.trim() !== '')
         ? design.formats.split(',').map(s => s.trim().toUpperCase()).filter(s => Boolean(s) && s !== 'ZIP')
@@ -527,8 +627,7 @@ class Design {
     design.total_files_count = downloadFiles.length;
     design.total_files_size_bytes = totalBytes;
 
-    const labels = downloadFiles.map(f => (f.format_label || f.label || '').trim()).filter(Boolean);
-    const distinctLabels = [...new Set(labels)];
+    const distinctLabels = this.buildAvailableFormatsFromFiles(downloadFiles);
     if (distinctLabels.length > 0) {
       design.formats = distinctLabels.join(', ');
     }
@@ -743,7 +842,7 @@ class Design {
         } catch (_) {
           try {
             await db.query('UPDATE designs SET primary_image = ? WHERE id = ?', [imageUrl, designId]);
-          } catch (_) {}
+          } catch (_) { }
         }
 
         // Update preview record in design_files
@@ -778,7 +877,7 @@ class Design {
               try {
                 const [otherD] = await db.query('SELECT COUNT(*) AS count FROM designs WHERE primary_image = ?', [oldUrl]);
                 otherDCount = (otherD && otherD.count) || 0;
-              } catch (_) {}
+              } catch (_) { }
               if ((!otherDi || otherDi.count === 0) && otherDCount === 0) {
                 const cleanOld = oldUrl.split('?')[0].replace(/^\//, '');
                 const oldPhysical = path.resolve(__dirname, '..', cleanOld);
@@ -1024,7 +1123,7 @@ class Design {
             try {
               await db.query(`ALTER TABLE \`designs\` ADD COLUMN \`${col.name}\` ${col.def}`);
               colNames.add(col.name);
-            } catch (e2) {}
+            } catch (e2) { }
           }
         }
       }
@@ -1123,7 +1222,7 @@ class Design {
         console.error('[isSkuExists DB Error]:', err.message);
       }
     }
-    const found = fallbackDesigns.find(d => 
+    const found = fallbackDesigns.find(d =>
       (d.is_active === undefined || d.is_active >= 0) &&
       d.sku && !d.sku.includes('_DEL_') &&
       d.sku.trim().toLowerCase() === cleanSku.toLowerCase() &&
@@ -1166,7 +1265,7 @@ class Design {
         console.error('[getNextSkuForCategory DB Error]:', err.message);
       }
     } else {
-      const filtered = fallbackDesigns.filter(d => 
+      const filtered = fallbackDesigns.filter(d =>
         (d.is_active === undefined || d.is_active >= 0) &&
         d.category_id == categoryId && (!currentDesignId || d.id != currentDesignId)
       );
@@ -1262,7 +1361,7 @@ class Design {
     counter = 1;
     candidateSlug = baseSlug;
     while (counter <= 100) {
-      const duplicate = fallbackDesigns.find(d => 
+      const duplicate = fallbackDesigns.find(d =>
         d.slug === candidateSlug && (!currentDesignId || d.id != currentDesignId)
       );
       if (!duplicate) {
@@ -1359,7 +1458,7 @@ class Design {
     const frontStitchVal = parseStitch(rawFront);
     const backStitchVal = parseStitch(rawBack);
     const sleeveStitchVal = parseStitch(rawSleeve);
-    
+
     // Auto vs Manual calculation rule
     let mainStitchVal = null;
     if (isManual) {
@@ -1747,7 +1846,7 @@ class Design {
     if (db.isConnected()) {
       try {
         await db.query('UPDATE designs SET is_active = ? WHERE id = ?', [is_active ? 1 : 0, id]);
-      } catch (e) {}
+      } catch (e) { }
     }
     const target = fallbackDesigns.find(d => d.id == id);
     if (target) target.is_active = is_active ? 1 : 0;
@@ -1804,7 +1903,7 @@ class Design {
           }
           await this.syncDesignFormats(design_id);
         }
-      } catch (e) {}
+      } catch (e) { }
     }
     return true;
   }
@@ -1820,7 +1919,7 @@ class Design {
           await db.query('UPDATE design_files SET is_preview = 0 WHERE design_id = ?', [design_id]);
           await db.query('UPDATE design_files SET is_preview = 1 WHERE design_id = ? AND file_path = ?', [design_id, image_url]);
         }
-      } catch (e) {}
+      } catch (e) { }
     }
     return true;
   }
@@ -2088,7 +2187,7 @@ class Design {
 
     const d = fallbackDesigns.find(item => item.id == designId);
     if (d && d.files) {
-      d.files = d.files.filter(f => f.is_preview || ['PNG','JPG','JPEG','WEBP','IMAGE'].includes((f.file_format||'').toUpperCase()));
+      d.files = d.files.filter(f => f.is_preview || ['PNG', 'JPG', 'JPEG', 'WEBP', 'IMAGE'].includes((f.file_format || '').toUpperCase()));
       d.formats = '';
     }
     return true;
@@ -2202,7 +2301,7 @@ class Design {
       try {
         const res = await db.query('SELECT COUNT(*) as total FROM designs WHERE is_active >= 0');
         if (res && res[0] && res[0].total !== undefined) return res[0].total;
-      } catch (e) {}
+      } catch (e) { }
     }
     return fallbackDesigns.filter(d => d.is_active >= 0).length;
   }
@@ -2212,7 +2311,7 @@ class Design {
       try {
         const res = await db.query('SELECT COUNT(*) as total FROM designs WHERE is_active = 1');
         if (res && res[0] && res[0].total !== undefined) return res[0].total;
-      } catch (e) {}
+      } catch (e) { }
     }
     return fallbackDesigns.filter(d => d.is_active === 1).length;
   }
@@ -2222,7 +2321,7 @@ class Design {
       try {
         const res = await db.query('SELECT COUNT(*) as total FROM designs WHERE is_active = 0');
         if (res && res[0] && res[0].total !== undefined) return res[0].total;
-      } catch (e) {}
+      } catch (e) { }
     }
     return fallbackDesigns.filter(d => d.is_active === 0).length;
   }
@@ -2413,7 +2512,7 @@ class Design {
       }
     }
     const term = query.trim().toLowerCase();
-    const matches = fallbackDesigns.filter(d => 
+    const matches = fallbackDesigns.filter(d =>
       d.is_active === 1 && (
         (d.title && d.title.toLowerCase().includes(term)) ||
         (d.sku && d.sku.toLowerCase().includes(term)) ||
@@ -2484,7 +2583,7 @@ class Design {
             if (chk && chk[0] && chk[0].count === 0) {
               await db.query(`ALTER TABLE \`design_files\` ADD COLUMN \`${col}\` ${typeDef}`);
             }
-          } catch (ignore) {}
+          } catch (ignore) { }
         }
       }
 
@@ -2510,7 +2609,7 @@ class Design {
               if (chk && chk[0] && chk[0].count === 0) {
                 await db.query(`ALTER TABLE \`import_job_items\` ADD COLUMN \`${col}\` ${typeDef}`);
               }
-            } catch (ignore) {}
+            } catch (ignore) { }
           }
         }
       }

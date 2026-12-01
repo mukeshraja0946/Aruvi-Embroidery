@@ -147,7 +147,7 @@ function processUploadedFilesAndArchives(reqFiles) {
 
   for (const file of allFilesList) {
     const extName = path.extname(file.originalname).toLowerCase();
-    
+
     // Ignore preview image files here (handled separately)
     if (['.png', '.jpg', '.jpeg', '.webp'].includes(extName)) {
       continue;
@@ -436,7 +436,7 @@ exports.postCreate = async (req, res, next) => {
     }
 
     const finalActiveState = (status_draft === '1' || status_draft === 1 || status_draft === true) ? 0 : 1;
-    
+
     // Parse & Validate Variants if provided
     let variants = [];
     if (req.body.variants_json) {
@@ -610,7 +610,7 @@ exports.postCreate = async (req, res, next) => {
         let origMeta = null;
         try {
           origMeta = await storage.saveOriginalFile(file.path, file.originalname, file.mimetype);
-        } catch (_) {}
+        } catch (_) { }
         const savedUrl = await storage.savePublicFile(file.path, file.originalname, file.mimetype);
         await Design.addFile(designId, file.originalname, savedUrl, ext, file.size, 1);
         if (origMeta && db.isConnected()) {
@@ -623,7 +623,7 @@ exports.postCreate = async (req, res, next) => {
               'UPDATE design_images SET original_name = ?, original_mime_type = ?, original_size = ?, checksum = ?, original_key = ? WHERE design_id = ? AND image_url = ?',
               [origMeta.original_name, origMeta.mime_type, origMeta.original_size, origMeta.checksum, origMeta.storage_key, designId, savedUrl]
             );
-          } catch (_) {}
+          } catch (_) { }
         }
       }
     }
@@ -830,14 +830,14 @@ exports.postEdit = async (req, res, next) => {
     // If field was NOT provided in the request (undefined), retain existing persisted value.
     // If field was provided as empty or null, value is null.
     // If field was provided with a number, value is that number.
-    const effectiveFront = frontCheck.value !== undefined 
-      ? frontCheck.value 
+    const effectiveFront = frontCheck.value !== undefined
+      ? frontCheck.value
       : (existingDesign.stitch_count_front !== undefined ? existingDesign.stitch_count_front : (existingDesign.frontStitchCount !== undefined ? existingDesign.frontStitchCount : null));
-    const effectiveBack = backCheck.value !== undefined 
-      ? backCheck.value 
+    const effectiveBack = backCheck.value !== undefined
+      ? backCheck.value
       : (existingDesign.stitch_count_back !== undefined ? existingDesign.stitch_count_back : (existingDesign.backStitchCount !== undefined ? existingDesign.backStitchCount : null));
-    const effectiveSleeve = sleeveCheck.value !== undefined 
-      ? sleeveCheck.value 
+    const effectiveSleeve = sleeveCheck.value !== undefined
+      ? sleeveCheck.value
       : (existingDesign.stitch_count_sleeve !== undefined ? existingDesign.stitch_count_sleeve : (existingDesign.sleeveStitchCount !== undefined ? existingDesign.sleeveStitchCount : null));
 
     const hasEffFront = effectiveFront !== null && effectiveFront !== undefined;
@@ -1029,23 +1029,38 @@ exports.postEdit = async (req, res, next) => {
           const sf = stagedFiles[idx];
           if (sf) {
             const fileId = sf.id || sf.file_id;
-            const fmtLbl = sf.format_label || sf.label || null;
-            const fmtGrp = sf.format_group || null;
+            const fmtLbl = sf.format_label !== undefined ? (String(sf.format_label || '').trim() || null) : (sf.label ? String(sf.label).trim() : null);
+            const hasExplicitGrp = sf.format_group !== undefined;
+            const fmtGrp = hasExplicitGrp ? (String(sf.format_group || '').trim() || null) : null;
             if (fileId && !String(fileId).startsWith('staged_')) {
-              await db.query(
-                'UPDATE design_files SET label = COALESCE(?, label), format_label = COALESCE(?, format_label), format_group = COALESCE(?, format_group), sort_order = ? WHERE id = ? AND design_id = ?',
-                [fmtLbl, fmtLbl, fmtGrp, idx, fileId, id]
-              );
+              if (hasExplicitGrp) {
+                await db.query(
+                  'UPDATE design_files SET label = COALESCE(?, label), format_label = COALESCE(?, format_label), format_group = ?, sort_order = ? WHERE id = ? AND design_id = ?',
+                  [fmtLbl, fmtLbl, fmtGrp, idx, fileId, id]
+                );
+              } else {
+                await db.query(
+                  'UPDATE design_files SET label = COALESCE(?, label), format_label = COALESCE(?, format_label), sort_order = ? WHERE id = ? AND design_id = ?',
+                  [fmtLbl, fmtLbl, idx, fileId, id]
+                );
+              }
             } else if (sf.checksum_sha256 || sf.storage_key) {
               const existing = await db.query(
                 'SELECT id FROM design_files WHERE design_id = ? AND (checksum_sha256 = ? OR storage_key = ?) LIMIT 1',
                 [id, sf.checksum_sha256 || '', sf.storage_key || '']
               );
               if (existing && existing.length > 0) {
-                await db.query(
-                  'UPDATE design_files SET label = COALESCE(?, label), format_label = COALESCE(?, format_label), format_group = COALESCE(?, format_group), sort_order = ? WHERE id = ?',
-                  [fmtLbl, fmtLbl, fmtGrp, idx, existing[0].id]
-                );
+                if (hasExplicitGrp) {
+                  await db.query(
+                    'UPDATE design_files SET label = COALESCE(?, label), format_label = COALESCE(?, format_label), format_group = ?, sort_order = ? WHERE id = ?',
+                    [fmtLbl, fmtLbl, fmtGrp, idx, existing[0].id]
+                  );
+                } else {
+                  await db.query(
+                    'UPDATE design_files SET label = COALESCE(?, label), format_label = COALESCE(?, format_label), sort_order = ? WHERE id = ?',
+                    [fmtLbl, fmtLbl, idx, existing[0].id]
+                  );
+                }
               }
             }
           }
@@ -1095,7 +1110,7 @@ exports.postEdit = async (req, res, next) => {
         let origMeta = null;
         try {
           origMeta = await storage.saveOriginalFile(file.path, file.originalname, file.mimetype);
-        } catch (_) {}
+        } catch (_) { }
         const savedUrl = await storage.savePublicFile(file.path, file.originalname, file.mimetype);
         const existingImg = await db.query('SELECT id FROM design_images WHERE design_id = ? AND image_url = ?', [id, savedUrl]);
         if (!existingImg || existingImg.length === 0) {
@@ -1112,7 +1127,7 @@ exports.postEdit = async (req, res, next) => {
               'UPDATE design_images SET original_name = ?, original_mime_type = ?, original_size = ?, checksum = ?, original_key = ? WHERE design_id = ? AND image_url = ?',
               [origMeta.original_name, origMeta.mime_type, origMeta.original_size, origMeta.checksum, origMeta.storage_key, id, savedUrl]
             );
-          } catch (_) {}
+          } catch (_) { }
         }
       }
     }
@@ -1434,7 +1449,7 @@ exports.getBulkPricePreview = async (req, res, next) => {
   try {
     let options = req.body || {};
     if (typeof options.filters === 'string') {
-      try { options.filters = JSON.parse(options.filters); } catch (e) {}
+      try { options.filters = JSON.parse(options.filters); } catch (e) { }
     }
     const mergedOptions = {
       ...(options.filters || {}),
@@ -1517,7 +1532,7 @@ exports.getBulkStitchPreview = async (req, res, next) => {
   try {
     let options = req.body || {};
     if (typeof options.filters === 'string') {
-      try { options.filters = JSON.parse(options.filters); } catch (e) {}
+      try { options.filters = JSON.parse(options.filters); } catch (e) { }
     }
     const mergedOptions = {
       ...(options.filters || {}),
@@ -2021,7 +2036,7 @@ exports.replaceImage = async (req, res) => {
     let origMeta = null;
     try {
       origMeta = await storage.saveOriginalFile(file.path, file.originalname, file.mimetype);
-    } catch (_) {}
+    } catch (_) { }
 
     const savedUrl = await storage.savePublicFile(file.path, file.originalname, file.mimetype);
     await Design.replacePrimaryImage(id, savedUrl, file.originalname, file.size);
@@ -2035,7 +2050,7 @@ exports.replaceImage = async (req, res) => {
           'UPDATE design_images SET original_name = ?, original_mime_type = ?, original_size = ?, checksum = ?, original_key = ? WHERE design_id = ? AND is_primary = 1',
           [origMeta.original_name, origMeta.mime_type, origMeta.original_size, origMeta.checksum, origMeta.storage_key, id]
         );
-      } catch (_) {}
+      } catch (_) { }
     }
     await ActivityLog.logFromReq(req, 'update_image', 'design', id, `Replaced primary image for design #${id} "${design.title}"`);
 
@@ -2135,7 +2150,7 @@ function validateImageFileContent(filePath) {
     }
     // WebP: RIFF ... WEBP (bytes 0-3 = "RIFF", bytes 8-11 = "WEBP")
     if (buffer[0] === 0x52 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x46 &&
-        buffer[8] === 0x57 && buffer[9] === 0x45 && buffer[10] === 0x42 && buffer[11] === 0x50) {
+      buffer[8] === 0x57 && buffer[9] === 0x45 && buffer[10] === 0x42 && buffer[11] === 0x50) {
       return { valid: true, mime: 'image/webp', ext: '.webp' };
     }
     // AVIF: bytes 4-11 contain 'ftypavif' or 'ftypavis'
@@ -2244,11 +2259,11 @@ async function findMatchingDesign(filename, allDesignsCache = null, confirmedMap
   // Priority 0: Confirmed batch mapping (remembered manual confirmations)
   // --------------------------------------------------------------------------
   if (confirmedMappings && typeof confirmedMappings === 'object') {
-    const confirmedId = confirmedMappings[cleanLower] || 
-                        confirmedMappings[cleanCollapsed] || 
-                        confirmedMappings[cleanAlphaNum] || 
-                        confirmedMappings[codeKey] || 
-                        confirmedMappings[filename.toLowerCase()];
+    const confirmedId = confirmedMappings[cleanLower] ||
+      confirmedMappings[cleanCollapsed] ||
+      confirmedMappings[cleanAlphaNum] ||
+      confirmedMappings[codeKey] ||
+      confirmedMappings[filename.toLowerCase()];
     if (confirmedId) {
       if (db.isConnected()) {
         try {
@@ -2257,7 +2272,7 @@ async function findMatchingDesign(filename, allDesignsCache = null, confirmedMap
             console.log(`[Bulk Image Matcher] Matched by Confirmed Batch Mapping: "${filename}" -> ID=${cRows[0].id}`);
             return { status: 'matched', design: normalizeCandidateRecord(cRows[0]), matchedBy: 'confirmed_batch_mapping' };
           }
-        } catch (cErr) {}
+        } catch (cErr) { }
       } else if (allDesignsCache) {
         const found = allDesignsCache.find(d => String(d.id) === String(confirmedId));
         if (found) {
@@ -2480,10 +2495,10 @@ async function findMatchingDesign(filename, allDesignsCache = null, confirmedMap
       const s = d.sku.trim().toLowerCase();
       const sNorm = d.sku.replace(/[^a-z0-9]/gi, '').toLowerCase();
       const sCode = normalizeCodeKey(d.sku);
-      return s === cleanLower || 
-             s === cleanCollapsed || 
-             sNorm === cleanAlphaNum || 
-             (codeKey && sCode === codeKey);
+      return s === cleanLower ||
+        s === cleanCollapsed ||
+        sNorm === cleanAlphaNum ||
+        (codeKey && sCode === codeKey);
     });
     if (matchSku.length === 1) return { status: 'matched', design: normalizeCandidateRecord(matchSku[0]), matchedBy: 'exact_sku' };
     if (matchSku.length > 1) return { status: 'ambiguous', candidates: matchSku.map(normalizeCandidateRecord), matchedBy: 'exact_sku' };
@@ -2499,10 +2514,10 @@ async function findMatchingDesign(filename, allDesignsCache = null, confirmedMap
       if (!d.title) return false;
       const t = d.title.trim().toLowerCase();
       const tNorm = d.title.replace(/[^a-z0-9]/gi, '').toLowerCase();
-      return t === cleanLower || 
-             t === cleanCollapsed || 
-             tNorm === cleanAlphaNum || 
-             (coreCleanAlphaNum && tNorm === coreCleanAlphaNum);
+      return t === cleanLower ||
+        t === cleanCollapsed ||
+        tNorm === cleanAlphaNum ||
+        (coreCleanAlphaNum && tNorm === coreCleanAlphaNum);
     });
     if (matchTitle.length === 1) return { status: 'matched', design: normalizeCandidateRecord(matchTitle[0]), matchedBy: 'exact_title' };
     if (matchTitle.length > 1) return { status: 'ambiguous', candidates: matchTitle.map(normalizeCandidateRecord), matchedBy: 'exact_title' };
@@ -2666,7 +2681,7 @@ exports.linkSingleImage = async (req, res) => {
     // Validate file content magic bytes before linking
     const validation = validateImageFileContent(tempPath);
     if (!validation.valid) {
-      try { fs.unlinkSync(tempPath); } catch (e) {}
+      try { fs.unlinkSync(tempPath); } catch (e) { }
       return res.status(400).json({ success: false, message: validation.error });
     }
 
@@ -2697,7 +2712,7 @@ exports.linkSingleImage = async (req, res) => {
     }
 
     // Delete temp file after successful DB update
-    try { fs.unlinkSync(tempPath); } catch (e) {}
+    try { fs.unlinkSync(tempPath); } catch (e) { }
 
     await ActivityLog.logFromReq(req, 'link_bulk_image_manual', 'design', design.id, `Manually linked image "${finalName}" to design #${design.id} (${design.title})`);
 
@@ -2758,7 +2773,7 @@ exports.bulkUploadImages = async (req, res) => {
         const fallbackRes = await Design.getAll({ limit: 2000, is_active_only: false });
         allDesignsCache = fallbackRes.designs || [];
       }
-    } catch (cErr) {}
+    } catch (cErr) { }
 
     const tempUnmatchedDir = path.join(storage.getUploadsDir(), 'temp_unmatched');
     if (!fs.existsSync(tempUnmatchedDir)) {
@@ -2778,7 +2793,7 @@ exports.bulkUploadImages = async (req, res) => {
         const ext = rawExt.toLowerCase();
         if (!['.jpg', '.jpeg', '.png', '.webp', '.avif'].includes(ext)) {
           if (file.path && fs.existsSync(file.path)) {
-            try { fs.unlinkSync(file.path); } catch (e) {}
+            try { fs.unlinkSync(file.path); } catch (e) { }
           }
           failed.push({
             filename: originalName,
@@ -2793,7 +2808,7 @@ exports.bulkUploadImages = async (req, res) => {
         const contentValidation = validateImageFileContent(file.path);
         if (!contentValidation.valid) {
           if (file.path && fs.existsSync(file.path)) {
-            try { fs.unlinkSync(file.path); } catch (e) {}
+            try { fs.unlinkSync(file.path); } catch (e) { }
           }
           failed.push({
             filename: originalName,
@@ -2836,7 +2851,7 @@ exports.bulkUploadImages = async (req, res) => {
 
           // Clean up multer temporary disk file
           if (file.path && fs.existsSync(file.path)) {
-            try { fs.unlinkSync(file.path); } catch (e) {}
+            try { fs.unlinkSync(file.path); } catch (e) { }
           }
 
           matched.push({
@@ -2886,7 +2901,7 @@ exports.bulkUploadImages = async (req, res) => {
       } catch (fileErr) {
         // Clean up temp file
         if (file.path && fs.existsSync(file.path)) {
-          try { fs.unlinkSync(file.path); } catch (e) {}
+          try { fs.unlinkSync(file.path); } catch (e) { }
         }
 
         const refId = errorLogger.logSqlError({
@@ -3286,7 +3301,7 @@ function cleanupTempUnmatchedZips() {
         const p = path.join(tempDir, f);
         const stat = fs.statSync(p);
         if (now - stat.mtimeMs > maxAge) {
-          try { fs.unlinkSync(p); } catch (_) {}
+          try { fs.unlinkSync(p); } catch (_) { }
         }
       }
     }
@@ -3303,7 +3318,7 @@ function cleanupTempUnmatchedZips() {
           if (now - stat.mtimeMs > maxChunkAge) {
             fs.rmSync(folderPath, { recursive: true, force: true });
           }
-        } catch (_) {}
+        } catch (_) { }
       }
     }
   } catch (e) {
@@ -3427,7 +3442,7 @@ exports.bulkZipChunk = async (req, res) => {
 
     if (!uploadId || isNaN(chunkIndex) || !req.file) {
       if (req.file && fs.existsSync(req.file.path)) {
-        try { fs.unlinkSync(req.file.path); } catch (_) {}
+        try { fs.unlinkSync(req.file.path); } catch (_) { }
       }
       return res.status(400).json({ success: false, message: 'Invalid chunk parameters or missing chunk file.' });
     }
@@ -3454,7 +3469,7 @@ exports.bulkZipChunk = async (req, res) => {
   } catch (err) {
     console.error('[Bulk ZIP Chunk Error]:', err);
     if (req.file && fs.existsSync(req.file.path)) {
-      try { fs.unlinkSync(req.file.path); } catch (_) {}
+      try { fs.unlinkSync(req.file.path); } catch (_) { }
     }
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -3518,8 +3533,8 @@ exports.bulkZipComplete = async (req, res) => {
     const finalSize = fileStats.size;
     const maxMb = parseInt(await Setting.get('max_upload_zip_size_mb', '100'), 10) || 100;
     if (finalSize > maxMb * 1024 * 1024) {
-      try { fs.unlinkSync(combinedPath); } catch (_) {}
-      try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch (_) {}
+      try { fs.unlinkSync(combinedPath); } catch (_) { }
+      try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch (_) { }
       return res.json({
         status: 'failed',
         filename: originalName,
@@ -3536,8 +3551,8 @@ exports.bulkZipComplete = async (req, res) => {
     // Validate ZIP contents & check for Zip Slip and executables
     const validation = validateMachineFileOrZip(combinedPath, originalName);
     if (!validation.isValid) {
-      try { fs.unlinkSync(combinedPath); } catch (_) {}
-      try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch (_) {}
+      try { fs.unlinkSync(combinedPath); } catch (_) { }
+      try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch (_) { }
       return res.json({
         status: 'failed',
         filename: originalName,
@@ -3549,7 +3564,7 @@ exports.bulkZipComplete = async (req, res) => {
     let allDesignsCache = null;
     try {
       allDesignsCache = await db.query('SELECT id, title, sku FROM designs WHERE is_active >= 0 LIMIT 500');
-    } catch (_) {}
+    } catch (_) { }
 
     const matchResult = await findMatchingDesignForZip(originalName, allDesignsCache);
 
@@ -3570,8 +3585,8 @@ exports.bulkZipComplete = async (req, res) => {
       );
 
       // Clean up temp files & chunks
-      try { fs.unlinkSync(combinedPath); } catch (_) {}
-      try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch (_) {}
+      try { fs.unlinkSync(combinedPath); } catch (_) { }
+      try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch (_) { }
 
       await ActivityLog.logFromReq(
         req,
@@ -3605,7 +3620,7 @@ exports.bulkZipComplete = async (req, res) => {
         fs.copyFileSync(combinedPath, destTempPath);
         fs.unlinkSync(combinedPath);
       }
-      try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch (_) {}
+      try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch (_) { }
 
       return res.json({
         status: 'ambiguous',
@@ -3631,7 +3646,7 @@ exports.bulkZipComplete = async (req, res) => {
         fs.copyFileSync(combinedPath, destTempPath);
         fs.unlinkSync(combinedPath);
       }
-      try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch (_) {}
+      try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch (_) { }
 
       return res.json({
         status: 'unmatched',
@@ -3647,8 +3662,8 @@ exports.bulkZipComplete = async (req, res) => {
 
   } catch (err) {
     console.error('[Bulk ZIP Complete Error]:', err);
-    try { if (fs.existsSync(combinedPath)) fs.unlinkSync(combinedPath); } catch (_) {}
-    try { if (fs.existsSync(chunkDir)) fs.rmSync(chunkDir, { recursive: true, force: true }); } catch (_) {}
+    try { if (fs.existsSync(combinedPath)) fs.unlinkSync(combinedPath); } catch (_) { }
+    try { if (fs.existsSync(chunkDir)) fs.rmSync(chunkDir, { recursive: true, force: true }); } catch (_) { }
     return res.status(500).json({
       status: 'failed',
       filename: originalName,
@@ -3679,7 +3694,7 @@ exports.bulkUploadZipsDirect = async (req, res) => {
     let allDesignsCache = null;
     try {
       allDesignsCache = await db.query('SELECT id, title, sku FROM designs WHERE is_active >= 0 LIMIT 500');
-    } catch (_) {}
+    } catch (_) { }
 
     const tempUnmatchedDir = path.join(storage.getUploadsDir(), 'temp_unmatched_zips');
     if (!fs.existsSync(tempUnmatchedDir)) fs.mkdirSync(tempUnmatchedDir, { recursive: true });
@@ -3696,7 +3711,7 @@ exports.bulkUploadZipsDirect = async (req, res) => {
         const validation = validateMachineFileOrZip(file.path, originalName);
         if (!validation.isValid) {
           if (file.path && fs.existsSync(file.path)) {
-            try { fs.unlinkSync(file.path); } catch (_) {}
+            try { fs.unlinkSync(file.path); } catch (_) { }
           }
           failed.push({
             filename: originalName,
@@ -3729,7 +3744,7 @@ exports.bulkUploadZipsDirect = async (req, res) => {
           );
 
           if (file.path && fs.existsSync(file.path)) {
-            try { fs.unlinkSync(file.path); } catch (_) {}
+            try { fs.unlinkSync(file.path); } catch (_) { }
           }
 
           matched.push({
@@ -3793,7 +3808,7 @@ exports.bulkUploadZipsDirect = async (req, res) => {
 
       } catch (fErr) {
         if (file.path && fs.existsSync(file.path)) {
-          try { fs.unlinkSync(file.path); } catch (_) {}
+          try { fs.unlinkSync(file.path); } catch (_) { }
         }
         failed.push({
           filename: originalName,
@@ -3879,7 +3894,7 @@ exports.linkSingleZip = async (req, res) => {
     await Design.replaceMachineFile(design.id, savedKey, finalName, stats.size, finalChecksum, finalFormats);
 
     // Delete temp file
-    try { fs.unlinkSync(tempPath); } catch (_) {}
+    try { fs.unlinkSync(tempPath); } catch (_) { }
 
     await ActivityLog.logFromReq(
       req,
@@ -3921,7 +3936,7 @@ exports.replaceZipSingle = async (req, res) => {
 
     const design = await Design.getById(id);
     if (!design) {
-      if (file.path && fs.existsSync(file.path)) try { fs.unlinkSync(file.path); } catch (_) {}
+      if (file.path && fs.existsSync(file.path)) try { fs.unlinkSync(file.path); } catch (_) { }
       const isAjax = req.xhr || (req.headers.accept && req.headers.accept.includes('json'));
       if (isAjax) return res.status(404).json({ success: false, message: 'Design not found.' });
       req.flash('error', 'Design not found.');
@@ -3931,7 +3946,7 @@ exports.replaceZipSingle = async (req, res) => {
     // Validate
     const validation = validateMachineFileOrZip(file.path, file.originalname);
     if (!validation.isValid) {
-      if (file.path && fs.existsSync(file.path)) try { fs.unlinkSync(file.path); } catch (_) {}
+      if (file.path && fs.existsSync(file.path)) try { fs.unlinkSync(file.path); } catch (_) { }
       const isAjax = req.xhr || (req.headers.accept && req.headers.accept.includes('json'));
       if (isAjax) return res.status(400).json({ success: false, message: validation.reason });
       req.flash('error', validation.reason);
@@ -3948,7 +3963,7 @@ exports.replaceZipSingle = async (req, res) => {
     // Atomically replace file in DB without touching download_count
     await Design.replaceMachineFile(design.id, savedKey, file.originalname, file.size, checksum, validation.detectedFormats);
 
-    if (file.path && fs.existsSync(file.path)) try { fs.unlinkSync(file.path); } catch (_) {}
+    if (file.path && fs.existsSync(file.path)) try { fs.unlinkSync(file.path); } catch (_) { }
 
     await ActivityLog.logFromReq(
       req,
@@ -3976,7 +3991,7 @@ exports.replaceZipSingle = async (req, res) => {
   } catch (err) {
     console.error('[replaceZipSingle error]:', err);
     if (req.file && req.file.path && fs.existsSync(req.file.path)) {
-      try { fs.unlinkSync(req.file.path); } catch (_) {}
+      try { fs.unlinkSync(req.file.path); } catch (_) { }
     }
     const isAjax = req.xhr || (req.headers.accept && req.headers.accept.includes('json'));
     if (isAjax) return res.status(500).json({ success: false, message: err.message });
@@ -4009,7 +4024,7 @@ exports.getBulkDetails = async (req, res, next) => {
 exports.downloadBulkDetailsTemplate = async (req, res, next) => {
   try {
     const rawFormat = (req.params.format || req.query.format || req.query.type || 'xlsx').toString().toLowerCase().trim();
-    
+
     if (rawFormat === 'word' || rawFormat === 'docx' || rawFormat === 'doc') {
       const buffer = bulkDesignDetailsService.generateTemplateDocx();
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
@@ -4071,7 +4086,7 @@ exports.postBulkDetailsPreview = async (req, res, next) => {
     });
 
     if (file && file.path && fs.existsSync(file.path)) {
-      try { fs.unlinkSync(file.path); } catch (_) {}
+      try { fs.unlinkSync(file.path); } catch (_) { }
     }
 
     const preview = await bulkDesignDetailsService.buildPreview(parsedEntries, clearFieldOption);
@@ -4082,7 +4097,7 @@ exports.postBulkDetailsPreview = async (req, res, next) => {
     });
   } catch (err) {
     if (req.file && req.file.path && fs.existsSync(req.file.path)) {
-      try { fs.unlinkSync(req.file.path); } catch (_) {}
+      try { fs.unlinkSync(req.file.path); } catch (_) { }
     }
     return res.status(400).json({
       success: false,
@@ -4162,7 +4177,7 @@ exports.uploadDesignFileChunk = async (req, res) => {
 
     if (!uploadId || isNaN(chunkIndex) || !req.file) {
       if (req.file && fs.existsSync(req.file.path)) {
-        try { fs.unlinkSync(req.file.path); } catch (_) {}
+        try { fs.unlinkSync(req.file.path); } catch (_) { }
       }
       return res.status(400).json({ success: false, message: 'Invalid chunk parameters or missing chunk file.' });
     }
@@ -4184,7 +4199,7 @@ exports.uploadDesignFileChunk = async (req, res) => {
   } catch (err) {
     console.error('[Upload Chunk Error]:', err);
     if (req.file && fs.existsSync(req.file.path)) {
-      try { fs.unlinkSync(req.file.path); } catch (_) {}
+      try { fs.unlinkSync(req.file.path); } catch (_) { }
     }
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -4267,7 +4282,7 @@ exports.uploadDesignFileComplete = async (req, res) => {
     });
 
     // Clean up chunks
-    try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch (_) {}
+    try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch (_) { }
 
     const fileStats = fs.statSync(combinedPath);
     const finalSize = fileStats.size;
@@ -4275,7 +4290,7 @@ exports.uploadDesignFileComplete = async (req, res) => {
     // Configurable Max size check from Settings (default 200MB)
     const maxMb = parseInt(await Setting.get('max_file_size_mb', '200'), 10) || 200;
     if (finalSize > maxMb * 1024 * 1024) {
-      try { fs.unlinkSync(combinedPath); } catch (_) {}
+      try { fs.unlinkSync(combinedPath); } catch (_) { }
       return res.status(400).json({
         success: false,
         message: `File size (${(finalSize / (1024 * 1024)).toFixed(1)} MB) exceeds maximum allowed limit (${maxMb} MB).`
@@ -4288,12 +4303,12 @@ exports.uploadDesignFileComplete = async (req, res) => {
     const isMachine = ['.dst', '.pes', '.jef', '.exp', '.zip', '.rar', '.png'].includes(ext);
 
     if (fileKind === 'preview' && !isImage) {
-      try { fs.unlinkSync(combinedPath); } catch (_) {}
+      try { fs.unlinkSync(combinedPath); } catch (_) { }
       return res.status(400).json({ success: false, message: `Invalid preview image format (${ext}). Allowed: PNG, JPG, JPEG, WEBP.` });
     }
 
     if (fileKind === 'machine' && !isMachine) {
-      try { fs.unlinkSync(combinedPath); } catch (_) {}
+      try { fs.unlinkSync(combinedPath); } catch (_) { }
       return res.status(400).json({ success: false, message: `Invalid machine download file format (${ext}). Allowed: ZIP, RAR, DST, PES, JEF, EXP, PNG.` });
     }
 
@@ -4302,7 +4317,7 @@ exports.uploadDesignFileComplete = async (req, res) => {
     if (ext === '.zip') {
       const validation = validateMachineFileOrZip(combinedPath, originalName);
       if (!validation.isValid) {
-        try { fs.unlinkSync(combinedPath); } catch (_) {}
+        try { fs.unlinkSync(combinedPath); } catch (_) { }
         return res.status(400).json({ success: false, message: validation.reason || 'Invalid ZIP archive' });
       }
       detectedFormats = validation.detectedFormats || ['DST'];
@@ -4341,7 +4356,7 @@ exports.uploadDesignFileComplete = async (req, res) => {
     if (fileKind === 'preview' || (fileKind !== 'machine' && isImage)) {
       // Save public preview image
       savedUrl = await storage.savePublicFile(combinedPath, originalName, mimeType);
-      try { fs.unlinkSync(combinedPath); } catch (_) {}
+      try { fs.unlinkSync(combinedPath); } catch (_) { }
 
       let imageRecord = null;
       let fileRecord = null;
@@ -4404,7 +4419,7 @@ exports.uploadDesignFileComplete = async (req, res) => {
     } else {
       // Save private machine download file
       savedPath = await storage.savePrivateFile(combinedPath, originalName, mimeType, designId);
-      try { fs.unlinkSync(combinedPath); } catch (_) {}
+      try { fs.unlinkSync(combinedPath); } catch (_) { }
 
       let fileRecord = null;
       const fmtUpper = (ext.replace('.', '') || 'ZIP').toUpperCase();
@@ -4462,7 +4477,7 @@ exports.uploadDesignFileComplete = async (req, res) => {
     }
   } catch (err) {
     console.error('[Upload Complete Error]:', err);
-    try { if (fs.existsSync(combinedPath)) fs.unlinkSync(combinedPath); } catch (_) {}
+    try { if (fs.existsSync(combinedPath)) fs.unlinkSync(combinedPath); } catch (_) { }
     return res.status(500).json({ success: false, message: err.message });
   }
 };
@@ -4472,7 +4487,7 @@ exports.updateFileLabel = async (req, res) => {
   try {
     const { designId, fileId } = req.params;
     const format_label = (req.body.format_label !== undefined ? req.body.format_label : (req.body.label !== undefined ? req.body.label : '')).trim();
-    const format_group = req.body.format_group !== undefined ? req.body.format_group.trim() : null;
+    const format_group = req.body.format_group !== undefined ? (String(req.body.format_group || '').trim() || null) : null;
 
     if (db.isConnected()) {
       if (format_group !== null) {

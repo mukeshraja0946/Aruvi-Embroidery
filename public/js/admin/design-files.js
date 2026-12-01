@@ -284,9 +284,6 @@
             const warnBox = document.getElementById('duplicateChecksumWarning');
             if (warnBox) warnBox.style.display = 'block';
           }
-          if (result.file.detectedFormats && result.file.detectedFormats.length > 0) {
-            syncDetectedFormats(result.file.detectedFormats);
-          }
           if (!designId) {
             const isStagedAlready = window.stagedDownloadFiles.some(item => 
               (result.file.id && item.id === result.file.id) ||
@@ -303,6 +300,12 @@
             if (stagedIn) stagedIn.value = '[]';
           }
           appendDownloadFileRow(result.file);
+          const totalRowsNow = document.querySelectorAll('#downloadFilesTableBody .download-file-row').length;
+          if (totalRowsNow === 1 && !(result.file.format_label || '').trim() && result.file.detectedFormats && result.file.detectedFormats.length > 0) {
+            syncDetectedFormats(result.file.detectedFormats);
+          } else {
+            refreshFormatsBadges();
+          }
         }
 
         currentFileIdx++;
@@ -398,7 +401,7 @@
         <input type="text" class="form-control-custom file-format-label-input" value="${cleanInitLabel}" placeholder="e.g. DST, JEF USHA 450E" style="height: 32px; font-size: 0.8rem; padding: 0 8px;" data-file-id="${fileId}">
       </td>
       <td style="padding: 10px;">
-        <input type="text" class="form-control-custom file-format-group-input" value="${fileInfo.format_group || ''}" placeholder="e.g. JEF" style="height: 32px; font-size: 0.8rem; padding: 0 8px;" data-file-id="${fileId}">
+        <input type="text" class="form-control-custom file-format-group-input" value="${fileInfo.format_group || ''}" placeholder="Leave blank to auto-detect from the label (e.g. 'JEF (USHA 550E)' -> group JEF)" style="height: 32px; font-size: 0.8rem; padding: 0 8px;" data-file-id="${fileId}">
       </td>
       <td style="padding: 10px;">
         <span class="fmt-badge ${badgeClass}" style="padding: 2px 8px; border-radius: 6px; font-size: 0.7rem; font-weight: 800;">${fExt}</span>
@@ -457,10 +460,17 @@
     const rows = Array.from(document.querySelectorAll('#downloadFilesTableBody .download-file-row'));
     const labels = rows.map(r => {
       const inEl = r.querySelector('.file-format-label-input');
-      return inEl ? inEl.value.trim() : '';
+      const val = inEl ? inEl.value.trim() : '';
+      if (val && val.toUpperCase() !== 'ZIP' && val.toUpperCase() !== 'RAR') return val;
+      if (rows.length >= 2) {
+        const nameEl = r.querySelector('td:first-child span');
+        const fname = nameEl ? nameEl.textContent.trim() : '';
+        return fname.replace(/\.[^/.]+$/, '').trim();
+      }
+      return '';
     }).filter(Boolean);
     const distinct = [...new Set(labels)];
-    if (distinct.length > 0) {
+    if (distinct.length > 0 || rows.length >= 2) {
       updateFormatsDisplay(distinct.join(', '));
     }
   }
@@ -502,8 +512,8 @@
           body: JSON.stringify({ format_label, format_group, label: format_label, _csrf: token })
         });
         const data = await res.json();
-        if (data && data.formats) {
-          updateFormatsDisplay(data.formats);
+        if (data && data.formats !== undefined) {
+          refreshFormatsBadges();
         }
       } catch (err) {
         console.warn('[DesignFiles] Error saving format label:', err);
@@ -566,6 +576,7 @@
   function moveFileRowUp(row) {
     if (row && row.previousElementSibling && row.previousElementSibling.classList.contains('download-file-row')) {
       row.parentNode.insertBefore(row, row.previousElementSibling);
+      refreshFormatsBadges();
       persistFilesOrder();
     }
   }
@@ -573,6 +584,7 @@
   function moveFileRowDown(row) {
     if (row && row.nextElementSibling && row.nextElementSibling.classList.contains('download-file-row')) {
       row.parentNode.insertBefore(row.nextElementSibling, row);
+      refreshFormatsBadges();
       persistFilesOrder();
     }
   }
@@ -679,6 +691,9 @@
       // Debounced live typing for format label / group inputs
       table.addEventListener('input', function (e) {
         if (e.target.closest('.file-format-label-input') || e.target.closest('.file-format-group-input') || e.target.closest('.file-label-input')) {
+          if (e.target.closest('.file-format-label-input')) {
+            refreshFormatsBadges();
+          }
           const row = e.target.closest('tr');
           const fileId = row ? row.dataset.fileId : null;
           if (fileId) {
@@ -766,6 +781,21 @@
             seenLabels.add(lower);
           }
         }
+
+        // Sync latest row labels, groups, and order on Edit Design submit
+        const editDesignId = getCurrentDesignId();
+        if (editDesignId && rows.length > 0) {
+          const stagedIn = document.getElementById('stagedFilesInput');
+          if (stagedIn) {
+            const payload = rows.map(r => ({
+              id: r.dataset.fileId,
+              format_label: (r.querySelector('.file-format-label-input')?.value || '').trim(),
+              format_group: (r.querySelector('.file-format-group-input')?.value || '').trim()
+            }));
+            stagedIn.value = JSON.stringify(payload);
+          }
+        }
+        refreshFormatsBadges();
       });
     }
 
