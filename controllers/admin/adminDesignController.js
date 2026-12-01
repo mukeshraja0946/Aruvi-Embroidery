@@ -1244,14 +1244,20 @@ exports.toggleStatus = async (req, res, next) => {
     await Design.updateStatus(id, newStatus);
     await ActivityLog.logFromReq(req, 'update_status', 'design', id, `Changed design #${id} "${design.title}" status to ${newStatus ? 'Active' : 'Inactive'}`);
 
-    if (req.xhr || (req.headers.accept && req.headers.accept.indexOf('json') > -1)) {
+    const wantsJson = req.xhr ||
+      (req.headers.accept && req.headers.accept.indexOf('json') > -1) ||
+      (req.headers['content-type'] && req.headers['content-type'].indexOf('json') > -1);
+    if (wantsJson) {
       return res.json({ success: true, is_active: newStatus, message: `Design status changed to ${newStatus ? 'Active' : 'Inactive'}` });
     }
 
     req.flash('success', `Design #${id} is now ${newStatus ? 'Active' : 'Inactive'}.`);
     res.redirect('/admin/designs');
   } catch (err) {
-    if (req.xhr || (req.headers.accept && req.headers.accept.indexOf('json') > -1)) {
+    const wantsJson = req.xhr ||
+      (req.headers.accept && req.headers.accept.indexOf('json') > -1) ||
+      (req.headers['content-type'] && req.headers['content-type'].indexOf('json') > -1);
+    if (wantsJson) {
       return res.status(500).json({ success: false, message: err.message });
     }
     next(err);
@@ -1296,9 +1302,21 @@ exports.setPrimaryImage = async (req, res, next) => {
 exports.deleteFile = async (req, res, next) => {
   try {
     const { fileId } = req.params;
+    let targetDesignId = req.params.designId ? parseInt(req.params.designId, 10) : null;
+    if (!targetDesignId && db.isConnected()) {
+      const fRows = await db.query('SELECT design_id FROM design_files WHERE id = ? LIMIT 1', [fileId]).catch(() => []);
+      if (fRows && fRows[0]) targetDesignId = fRows[0].design_id;
+    }
+
     await Design.deleteFile(fileId);
+
+    let syncedFormats = '';
+    if (targetDesignId) {
+      syncedFormats = await Design.syncDesignFormats(targetDesignId).catch(() => '');
+    }
+
     if (req.xhr || (req.headers.accept && req.headers.accept.indexOf('json') > -1)) {
-      return res.json({ success: true, message: 'File deleted successfully' });
+      return res.json({ success: true, message: 'File deleted successfully', formats: syncedFormats });
     }
     req.flash('success', 'Design file removed.');
     res.redirect('back');
@@ -1730,6 +1748,213 @@ exports.updateInlinePrice = async (req, res, next) => {
   }
 };
 
+/**
+ * List downloadable machine files for a single design (Manage Designs inline Format/Files editor)
+ * GET /admin/api/designs/:id/files
+ */
+exports.getDesignFilesInline = async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const design = await Design.getById(id);
+    if (!design) {
+      return res.status(404).json({ success: false, message: 'Design not found.' });
+    }
+
+    const rawFiles = await Design.getDownloadFiles(id);
+    const dict = await Setting.getFormatKeywordDictionary().catch(() => Setting.getDefaultFormatKeywordDictionary());
+
+    const formatBytesHuman = (bytes) => {
+      const b = parseInt(bytes, 10) || 0;
+      if (b >= 1024 * 1024) return (b / (1024 * 1024)).toFixed(1) + ' MB';
+      if (b >= 1024) return Math.round(b / 1024) + ' KB';
+      if (b > 0) return b + ' B';
+      return '—';
+    };
+
+    let totalBytes = 0;
+    const files = (rawFiles || []).map((f, idx) => {
+      totalBytes += parseInt(f.file_size, 10) || 0;
+      const displayLabel = Design.getFileDisplayLabel(f, idx, design, dict);
+      const displayGroup = Design.inferFileGroup(displayLabel, f.format_group, [], dict, f.original_name || f.file_name, design);
+      return {
+        id: f.id,
+        original_name: f.original_name || f.file_name || 'file',
+        format_label: f.format_label || '',
+        display_label: displayLabel,
+        format_group: f.format_group || '',
+        display_group: displayGroup,
+        file_format: f.file_format || 'ZIP',
+        file_size: parseInt(f.file_size, 10) || 0,
+        size_formatted: formatBytesHuman(f.file_size),
+        sort_order: f.sort_order || 0
+      };
+    });
+
+    const formatsStr = await Design.syncDesignFormats(id).catch(() => design.formats || '');
+
+    return res.json({
+      success: true,
+      designId: id,
+      title: design.title,
+      sku: design.sku,
+      files,
+      formats: formatsStr,
+      totalFiles: files.length,
+      totalSizeFormatted: totalBytes > 0 ? formatBytesHuman(totalBytes) : null
+    });
+  } catch (err) {
+    console.error('getDesignFilesInline error:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Failed to load files.' });
+  }
+};
+
+/**
+ * Per-column inline field updates in Manage Designs table (name, sku, category, stitches)
+ * POST /admin/api/designs/:id/inline-update
+ */
+exports.updateInlineField = async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const field = String(req.body.field || '').trim();
+    const existing = await Design.getById(id);
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Design not found.' });
+    }
+
+    if (field === 'name') {
+      const cleanTitle = String(req.body.title || '').trim();
+      if (!cleanTitle) {
+        return res.status(400).json({ success: false, message: 'Design name cannot be empty.' });
+      }
+      if (cleanTitle.length > 200) {
+        return res.status(400).json({ success: false, message: 'Design name must be 200 characters or fewer.' });
+      }
+      const shouldUpdateSlug = (req.body.updateSlug === true || req.body.updateSlug === '1' || req.body.updateSlug === 'true');
+      const finalSlug = shouldUpdateSlug
+        ? await Design.generateUniqueSlug(cleanTitle, id)
+        : existing.slug;
+
+      await Design.update(id, { title: cleanTitle, slug: finalSlug });
+      await ActivityLog.logFromReq(req, 'inline_name_edit', 'design', id, `Updated name of #${id} to "${cleanTitle}"${shouldUpdateSlug ? ` (slug: ${finalSlug})` : ''}`);
+
+      return res.json({
+        success: true,
+        field: 'name',
+        design_id: id,
+        title: cleanTitle,
+        slug: finalSlug,
+        message: 'Saved'
+      });
+    }
+
+    if (field === 'sku') {
+      const cleanSku = String(req.body.sku || '').trim();
+      if (!cleanSku) {
+        return res.status(400).json({ success: false, message: 'SKU / Design Code cannot be empty.' });
+      }
+      if (cleanSku.length > 80) {
+        return res.status(400).json({ success: false, message: 'SKU must be 80 characters or fewer.' });
+      }
+      const duplicate = await Design.isSkuExists(cleanSku, id);
+      if (duplicate) {
+        return res.status(400).json({ success: false, message: `SKU "${cleanSku}" is already used by another design.` });
+      }
+
+      await Design.update(id, { sku: cleanSku });
+      await ActivityLog.logFromReq(req, 'inline_sku_edit', 'design', id, `Updated SKU of #${id} "${existing.title}" to "${cleanSku}"`);
+
+      return res.json({
+        success: true,
+        field: 'sku',
+        design_id: id,
+        sku: cleanSku,
+        message: 'Saved'
+      });
+    }
+
+    if (field === 'category') {
+      const categoryId = parseInt(req.body.category_id, 10);
+      if (!categoryId || isNaN(categoryId)) {
+        return res.status(400).json({ success: false, message: 'Please choose a valid category.' });
+      }
+      const cat = await Category.getById(categoryId);
+      if (!cat) {
+        return res.status(404).json({ success: false, message: 'Selected category was not found.' });
+      }
+
+      await Design.update(id, { category_id: categoryId });
+      Category.invalidateCache();
+      await ActivityLog.logFromReq(req, 'inline_category_edit', 'design', id, `Updated category of #${id} "${existing.title}" to "${cat.name}"`);
+
+      return res.json({
+        success: true,
+        field: 'category',
+        design_id: id,
+        category_id: categoryId,
+        category_name: cat.name,
+        category_slug: cat.slug,
+        message: 'Saved'
+      });
+    }
+
+    if (field === 'stitches') {
+      const frontCheck = validateStitchCount(req.body.front, 'Front Stitch Count');
+      if (!frontCheck.valid) return res.status(400).json({ success: false, message: frontCheck.error });
+
+      const backCheck = validateStitchCount(req.body.back, 'Back Stitch Count');
+      if (!backCheck.valid) return res.status(400).json({ success: false, message: backCheck.error });
+
+      const sleeveCheck = validateStitchCount(req.body.sleeve, 'Sleeve Stitch Count');
+      if (!sleeveCheck.valid) return res.status(400).json({ success: false, message: sleeveCheck.error });
+
+      const effectiveFront = frontCheck.value !== undefined ? frontCheck.value : null;
+      const effectiveBack = backCheck.value !== undefined ? backCheck.value : null;
+      const effectiveSleeve = sleeveCheck.value !== undefined ? sleeveCheck.value : null;
+      const isManual = (req.body.stitch_total_manual === true || req.body.stitch_total_manual === '1' || req.body.stitch_total_manual === 1);
+
+      let finalTotal = null;
+      if (isManual) {
+        const totalCheck = validateStitchCount(req.body.total, 'Total Stitch Count');
+        if (!totalCheck.valid) return res.status(400).json({ success: false, message: totalCheck.error });
+        finalTotal = totalCheck.value;
+      } else if (effectiveFront !== null || effectiveBack !== null || effectiveSleeve !== null) {
+        finalTotal = (Number(effectiveFront) || 0) + (Number(effectiveBack) || 0) + (Number(effectiveSleeve) || 0);
+      }
+
+      await Design.update(id, {
+        stitch_count: finalTotal,
+        stitch_count_total: finalTotal,
+        stitch_total_manual: isManual ? 1 : 0,
+        stitch_count_front: effectiveFront,
+        stitch_count_back: effectiveBack,
+        stitch_count_sleeve: effectiveSleeve,
+        frontStitchCount: effectiveFront,
+        backStitchCount: effectiveBack,
+        sleeveStitchCount: effectiveSleeve,
+        totalStitchCount: finalTotal
+      });
+      await ActivityLog.logFromReq(req, 'inline_stitch_edit', 'design', id, `Updated stitches of #${id} "${existing.title}" to Total=${finalTotal || 0}`);
+
+      return res.json({
+        success: true,
+        field: 'stitches',
+        design_id: id,
+        stitch_count_front: effectiveFront,
+        stitch_count_back: effectiveBack,
+        stitch_count_sleeve: effectiveSleeve,
+        stitch_count_total: finalTotal,
+        stitch_total_manual: isManual ? 1 : 0,
+        message: 'Saved'
+      });
+    }
+
+    return res.status(400).json({ success: false, message: 'Unsupported inline edit field.' });
+  } catch (err) {
+    console.error('updateInlineField error:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Unable to update field.' });
+  }
+};
+
 exports.deleteBulkDesigns = async (req, res, next) => {
   try {
     const { ids } = req.body;
@@ -2080,10 +2305,23 @@ exports.replaceImage = async (req, res) => {
 
     const isAjax = checkIsAjax(req);
     if (isAjax) {
+      let thumbUrl = savedUrl;
+      let largeUrl = savedUrl;
+      try {
+        const previewService = require('../../services/previewService');
+        const refreshed = await Design.getById(id);
+        const prev = previewService.getPrimaryPreview(refreshed);
+        if (prev) {
+          thumbUrl = prev.thumbUrl || savedUrl;
+          largeUrl = prev.largeUrl || savedUrl;
+        }
+      } catch (_) {}
       return res.json({
         success: true,
         message: `Image for "${design.title}" updated successfully!`,
         imageUrl: savedUrl,
+        thumbUrl,
+        largeUrl,
         designId: id
       });
     }

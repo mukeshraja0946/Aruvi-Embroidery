@@ -248,16 +248,26 @@ class Design {
 
             try {
               const mFiles = await db.query(
-                'SELECT format_label, label, format_group, file_format, original_name, file_name FROM design_files WHERE design_id = ? AND file_kind != "image" AND is_preview = 0 ORDER BY sort_order ASC, id ASC',
+                'SELECT id, format_label, label, format_group, file_format, original_name, file_name, file_size FROM design_files WHERE design_id = ? AND file_kind != "image" AND is_preview = 0 ORDER BY sort_order ASC, id ASC',
                 [d.id]
               );
               if (mFiles && mFiles.length > 0) {
+                d.machine_file_count = mFiles.length;
+                const totalBytes = mFiles.reduce((acc, f) => acc + (parseInt(f.file_size, 10) || 0), 0);
+                if (totalBytes >= 1024 * 1024) d.machine_file_size_formatted = (totalBytes / (1024 * 1024)).toFixed(1) + ' MB';
+                else if (totalBytes >= 1024) d.machine_file_size_formatted = Math.round(totalBytes / 1024) + ' KB';
+                else if (totalBytes > 0) d.machine_file_size_formatted = totalBytes + ' B';
+                if (!d.machine_file_name) {
+                  d.machine_file_name = mFiles[0].original_name || mFiles[0].file_name || null;
+                }
                 const distinctLabels = this.buildAvailableFormatsFromFiles(mFiles, { title: d.title, sku: d.sku }, dictForCards);
                 d.formats = distinctLabels.length > 0 ? distinctLabels.join(', ') : (d.formats || '');
               } else {
+                d.machine_file_count = 0;
                 d.formats = d.formats || '';
               }
             } catch (fErr) {
+              d.machine_file_count = d.machine_file_name ? 1 : 0;
               d.formats = d.formats || '';
             }
           }

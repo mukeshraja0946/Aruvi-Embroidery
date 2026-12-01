@@ -40,11 +40,59 @@
     }
     input:checked + .slider-round { background-color: #4CAF50; }
     input:checked + .slider-round:before { transform: translateX(16px); }
+    .switch-toggle input:focus-visible + .slider-round {
+      outline: 2px solid var(--admin-primary, #B8402A);
+      outline-offset: 2px;
+    }
 
     .action-icon-btn {
       width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--admin-border); background: #FFFFFF; color: var(--admin-text-dark); display: inline-flex; align-items: center; justify-content: center; font-size: 0.82rem; text-decoration: none; transition: var(--transition);
     }
     .action-icon-btn:hover { border-color: var(--admin-primary); color: var(--admin-primary); background: #FAF6F0; }
+
+    /* Inline Column Edit Controls & Compact Popovers */
+    .inline-col-pencil {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 22px; height: 22px; border-radius: 6px;
+      border: 1px solid transparent; background: transparent;
+      color: var(--admin-text-muted, #8C7F79); font-size: 0.68rem;
+      cursor: pointer; padding: 0; flex-shrink: 0; opacity: 0.78;
+      transition: all 0.15s ease;
+    }
+    .inline-col-pencil:hover,
+    .inline-col-pencil:focus-visible {
+      opacity: 1; color: var(--admin-primary, #B8402A);
+      background: #FAF0E8; border-color: #E5D4C8; outline: none;
+    }
+    .inline-preview-pencil {
+      position: absolute; bottom: -4px; right: -4px;
+      background: #FFFFFF; border: 1px solid var(--admin-border, #E8E0D5);
+      box-shadow: 0 2px 5px rgba(0,0,0,0.12); opacity: 0.95; z-index: 3;
+    }
+    .inline-cell-flex {
+      display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+    }
+    .inline-text-editor {
+      display: none; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px;
+    }
+    .inline-text-input {
+      height: 28px; padding: 2px 8px; font-size: 0.82rem;
+      border-radius: 6px; border: 1px solid var(--admin-primary, #B8402A);
+      background: #FFFFFF; color: var(--admin-text-dark);
+    }
+    .inline-save-btn {
+      height: 28px; width: 28px; border-radius: 6px;
+      background: #2E7D32; color: #FFFFFF; border: none; cursor: pointer; font-size: 0.72rem;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .inline-cancel-btn {
+      height: 28px; width: 28px; border-radius: 6px;
+      background: #E0E0E0; color: #333333; border: none; cursor: pointer; font-size: 0.72rem;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .inline-err-msg {
+      display: none; font-size: 0.72rem; color: #C62828; font-weight: 600; margin-top: 3px;
+    }
   </style>
 </head>
 <body class="admin-body">
@@ -238,9 +286,6 @@
           </div>
           <button type="button" id="deleteSelectedBtn" onclick="confirmDeleteSelectedDesigns()" class="btn" style="display: none; height: 42px; padding: 0 1.1rem; border-radius: 10px; font-size: 0.85rem; font-weight: 600; background: #C62828; color: #FFFFFF; border: none; cursor: pointer; align-items: center; gap: 8px; white-space: nowrap;">
             <i class="fa-regular fa-trash-can"></i> Delete Selected (<span id="selectedCountNum">0</span>)
-          </button>
-          <button type="button" onclick="confirmDeleteAllDesigns()" class="btn" style="height: 42px; padding: 0 1.1rem; border-radius: 10px; font-size: 0.85rem; font-weight: 600; background: #FFF0F0; color: #C62828; border: 1px solid #FFCDD2; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; transition: all 0.2s;">
-            <i class="fa-regular fa-trash-can"></i> Delete All Designs
           </button>
         </div>
       </div>
@@ -461,7 +506,7 @@
                     <strong style="color: var(--admin-text-muted); font-size: 0.82rem;">#<%= d.id %></strong>
                   </td>
                   <td style="white-space: nowrap; vertical-align: middle; padding: 0.75rem 0.7rem;">
-                    <div style="position: relative; width: 52px; height: 52px; display: inline-block;">
+                    <div style="position: relative; width: 52px; height: 52px; display: inline-block;" id="previewCell-<%= d.id %>">
                       <% 
                         const prev = (typeof getPrimaryPreview === 'function') ? getPrimaryPreview(d) : null;
                         const hasThumb = prev ? prev.has_thumbnail : Boolean(d.thumbnail_image);
@@ -474,79 +519,114 @@
                         <div style="display: none; width: 52px; height: 52px; border-radius: 8px; background: #F8F9FA; border: 1px dashed var(--admin-border); flex-direction: column; align-items: center; justify-content: center; color: var(--admin-text-muted); font-size: 0.65rem; font-weight: 600; text-align: center; padding: 2px;" title="Image could not be loaded">
                           <i class="fa-regular fa-image" style="font-size: 0.82rem; margin-bottom: 2px; color: var(--admin-text-muted);"></i>
                           <span>No image</span>
-                          <button type="button" data-id="<%= d.id %>" data-title="<%= d.title %>" onclick="openReplaceImageModal(this.dataset.id, this.dataset.title)" style="margin-top: 2px; font-size: 0.58rem; padding: 1px 4px; border-radius: 4px; background: var(--admin-primary); color: #fff; border: none; cursor: pointer;">Replace</button>
                         </div>
                       <% } else { %>
-                        <div style="position: relative; width: 52px; height: 52px;">
-                          <img src="/public/images/placeholder-preview.svg" alt="No preview" style="width: 52px; height: 52px; border-radius: 8px; object-fit: contain; background: #FAF6F0; border: 1px dashed #DCCEC0; opacity: 0.85;">
-                          <button type="button" data-id="<%= d.id %>" data-title="<%= d.title %>" onclick="openReplaceImageModal(this.dataset.id, this.dataset.title)" style="position: absolute; bottom: 2px; right: 2px; font-size: 0.58rem; padding: 1px 5px; border-radius: 4px; background: var(--admin-primary); color: #fff; border: none; cursor: pointer; font-weight: 600;" title="Upload Preview Image">+Add</button>
-                        </div>
+                        <img id="designImg-<%= d.id %>" src="/public/images/placeholder-preview.svg" alt="<%= d.title %>" style="width: 52px; height: 52px; border-radius: 8px; object-fit: contain; background: #FAF6F0; border: 1px dashed #DCCEC0; opacity: 0.85;">
                       <% } %>
+                      <button type="button" class="inline-col-pencil inline-preview-pencil" data-id="<%= d.id %>" data-title="<%= d.title %>" data-src="<%= hasPreview ? displayThumbUrl : '/public/images/placeholder-preview.svg' %>" onclick="inlineDesigns.openPreviewPopover(this.dataset.id, this)" title="Quick replace preview image" aria-label="Edit preview image"><i class="fa-solid fa-pen"></i></button>
                     </div>
                   </td>
                   <td style="vertical-align: middle; padding: 0.75rem 0.8rem;">
-                    <strong style="display: block; font-size: 0.88rem; color: var(--admin-text-dark); margin-bottom: 2px; line-height: 1.3;"><%= d.title %></strong>
-                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                      <span style="font-size: 0.72rem; color: var(--admin-text-muted); font-family: monospace; letter-spacing: 0.3px;"><%= d.sku || ('AED-00' + d.id) %></span>
+                    <div id="nameCell-<%= d.id %>" data-id="<%= d.id %>" data-title="<%= d.title %>" data-slug="<%= d.slug || '' %>">
+                      <div id="nameDisplay-<%= d.id %>" class="inline-cell-flex" style="margin-bottom: 2px;">
+                        <strong id="nameText-<%= d.id %>" style="font-size: 0.88rem; color: var(--admin-text-dark); line-height: 1.3;"><%= d.title %></strong>
+                        <button type="button" class="inline-col-pencil" onclick="inlineDesigns.startNameEdit('<%= d.id %>')" title="Edit design name" aria-label="Edit design name"><i class="fa-solid fa-pen"></i></button>
+                      </div>
+                      <div id="nameEditBox-<%= d.id %>" class="inline-text-editor" style="margin-bottom: 4px;">
+                        <input type="text" id="nameInput-<%= d.id %>" class="inline-text-input" value="<%= d.title %>" maxlength="200" style="width: 170px;" onkeydown="inlineDesigns.handleNameKey(event, '<%= d.id %>')">
+                        <button type="button" class="inline-save-btn" onclick="inlineDesigns.saveNameEdit('<%= d.id %>')" title="Save (Enter)"><i class="fa-solid fa-check"></i></button>
+                        <button type="button" class="inline-cancel-btn" onclick="inlineDesigns.cancelNameEdit('<%= d.id %>')" title="Cancel (Esc)"><i class="fa-solid fa-xmark"></i></button>
+                        <label style="width: 100%; display: flex; align-items: center; gap: 4px; font-size: 0.7rem; color: var(--admin-text-muted); margin-top: 2px; cursor: pointer;">
+                          <input type="checkbox" id="nameSlugCheck-<%= d.id %>" style="margin: 0;"> Update URL slug too
+                        </label>
+                      </div>
+                      <div id="nameError-<%= d.id %>" class="inline-err-msg"></div>
+                    </div>
+
+                    <div id="skuCell-<%= d.id %>" data-id="<%= d.id %>" data-sku="<%= d.sku || '' %>" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                      <div id="skuDisplay-<%= d.id %>" class="inline-cell-flex">
+                        <span id="skuText-<%= d.id %>" style="font-size: 0.72rem; color: var(--admin-text-muted); font-family: monospace; letter-spacing: 0.3px;"><%= d.sku || ('AED-00' + d.id) %></span>
+                        <button type="button" class="inline-col-pencil" onclick="inlineDesigns.startSkuEdit('<%= d.id %>')" title="Edit SKU / Design Code" aria-label="Edit SKU"><i class="fa-solid fa-pen"></i></button>
+                      </div>
+                      <div id="skuEditBox-<%= d.id %>" class="inline-text-editor">
+                        <input type="text" id="skuInput-<%= d.id %>" class="inline-text-input" value="<%= d.sku || ('AED-00' + d.id) %>" maxlength="80" style="width: 120px; font-family: monospace; font-size: 0.76rem;" onkeydown="inlineDesigns.handleSkuKey(event, '<%= d.id %>')">
+                        <button type="button" class="inline-save-btn" onclick="inlineDesigns.saveSkuEdit('<%= d.id %>')" title="Save (Enter)"><i class="fa-solid fa-check"></i></button>
+                        <button type="button" class="inline-cancel-btn" onclick="inlineDesigns.cancelSkuEdit('<%= d.id %>')" title="Cancel (Esc)"><i class="fa-solid fa-xmark"></i></button>
+                      </div>
+                      <div id="skuError-<%= d.id %>" class="inline-err-msg" style="width: 100%;"></div>
                       <% if (d.needs_reupload === 1 || d.needs_reupload === true || d.needs_reupload === '1') { %>
                         <span class="badge" style="background: #FFF3E0; color: #D84315; border: 1px solid #FFCCBC; font-size: 0.65rem; font-weight: 700; padding: 2px 6px; border-radius: 4px; display: inline-flex; align-items: center; gap: 4px;" title="Needs re-upload: no clean original file exists. Re-upload clean image via Bulk Replace by Category.">
                           <i class="fa-solid fa-cloud-arrow-up"></i> Needs Re-upload
                         </span>
                       <% } %>
                       <% if (!hasPreview) { %>
-                        <span class="badge" style="background: #FFF3E0; color: #E65100; border: 1px solid #FFE0B2; font-size: 0.65rem; font-weight: 700; padding: 1px 5px; border-radius: 4px; display: inline-flex; align-items: center; gap: 3px;" title="This design has no preview image">
+                        <span id="noPreviewBadge-<%= d.id %>" class="badge" style="background: #FFF3E0; color: #E65100; border: 1px solid #FFE0B2; font-size: 0.65rem; font-weight: 700; padding: 1px 5px; border-radius: 4px; display: inline-flex; align-items: center; gap: 3px;" title="This design has no preview image">
                           <i class="fa-solid fa-triangle-exclamation"></i> No Preview
                         </span>
                       <% } else if (!hasThumb) { %>
-                        <span class="badge" style="background: #FFF8E1; color: #F57F17; border: 1px solid #FFE082; font-size: 0.65rem; font-weight: 700; padding: 1px 5px; border-radius: 4px; display: inline-flex; align-items: center; gap: 3px;" title="Preview exists but 300px thumbnail is missing">
+                        <span id="missingThumbBadge-<%= d.id %>" class="badge" style="background: #FFF8E1; color: #F57F17; border: 1px solid #FFE082; font-size: 0.65rem; font-weight: 700; padding: 1px 5px; border-radius: 4px; display: inline-flex; align-items: center; gap: 3px;" title="Preview exists but 300px thumbnail is missing">
                           <i class="fa-solid fa-triangle-exclamation"></i> Missing Thumb
                         </span>
                       <% } %>
                     </div>
                   </td>
                   <td style="white-space: nowrap; vertical-align: middle; padding: 0.75rem 0.8rem;">
-                    <span class="cat-tag <%= catClass %>"><%= catName %></span>
+                    <div id="catCell-<%= d.id %>" class="inline-cell-flex" data-id="<%= d.id %>" data-cat-id="<%= d.category_id || '' %>" data-cat-name="<%= catName %>">
+                      <span id="catPill-<%= d.id %>" class="cat-tag <%= catClass %>"><%= catName %></span>
+                      <button type="button" class="inline-col-pencil" onclick="inlineDesigns.openCategoryPopover('<%= d.id %>', this)" title="Change category" aria-label="Edit category"><i class="fa-solid fa-pen"></i></button>
+                    </div>
                   </td>
                   <td style="white-space: nowrap; vertical-align: middle; padding: 0.75rem 0.8rem;">
-                    <% const fmtList = d.formats ? d.formats.split(',').map(f => f.trim()).filter(Boolean) : []; %>
-                    <% if (fmtList.length > 0) { %>
-                      <% fmtList.forEach(fmt => { %>
-                        <span class="fmt-pill"><%= fmt %></span>
-                      <% }); %>
-                    <% } else { %>
-                      <span style="font-size: 0.75rem; color: var(--admin-text-muted);">None</span>
-                    <% } %>
+                    <div id="formatCell-<%= d.id %>" class="inline-cell-flex">
+                      <span id="formatPills-<%= d.id %>">
+                        <% const fmtList = d.formats ? d.formats.split(',').map(f => f.trim()).filter(Boolean) : []; %>
+                        <% if (fmtList.length > 0) { %>
+                          <% fmtList.forEach(fmt => { %>
+                            <span class="fmt-pill"><%= fmt %></span>
+                          <% }); %>
+                        <% } else { %>
+                          <span style="font-size: 0.75rem; color: var(--admin-text-muted);">None</span>
+                        <% } %>
+                      </span>
+                      <button type="button" class="inline-col-pencil" onclick="inlineDesigns.openFilesPopover('<%= d.id %>', this)" title="Manage files &amp; format labels" aria-label="Edit format files"><i class="fa-solid fa-pen"></i></button>
+                    </div>
                   </td>
                   <td style="white-space: nowrap; vertical-align: middle; padding: 0.75rem 0.8rem;">
-                    <% if (d.machine_file_name || d.machine_file_path) { %>
-                      <div style="display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;">
-                        <span class="badge" style="background: #E8F5E9; color: #2E7D32; font-size: 0.74rem; font-weight: 700; padding: 4px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;" title="<%= d.machine_file_name || 'Machine file attached' %>">
-                          <i class="fa-solid fa-check"></i> ZIP <%= d.machine_file_size_formatted ? '(' + d.machine_file_size_formatted + ')' : '' %>
-                        </span>
-                        <button type="button" data-id="<%= d.id %>" data-title="<%= d.title %>" onclick="openReplaceZipModal(this.dataset.id, this.dataset.title)" class="action-icon-btn" style="width: 24px; height: 24px; font-size: 0.7rem; flex-shrink: 0;" title="Replace ZIP"><i class="fa-solid fa-rotate"></i></button>
-                      </div>
-                    <% } else { %>
-                      <div style="display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;">
-                        <span class="badge" style="background: #FFEBEE; color: #C62828; font-size: 0.74rem; font-weight: 700; padding: 4px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;">
-                          <i class="fa-solid fa-xmark"></i> No file
-                        </span>
-                        <button type="button" data-id="<%= d.id %>" data-title="<%= d.title %>" onclick="openReplaceZipModal(this.dataset.id, this.dataset.title)" class="action-icon-btn" style="width: 24px; height: 24px; font-size: 0.7rem; color: var(--admin-primary); flex-shrink: 0;" title="Upload ZIP"><i class="fa-solid fa-upload"></i></button>
-                      </div>
-                    <% } %>
+                    <div id="filesCell-<%= d.id %>" class="inline-cell-flex">
+                      <% const mCount = (typeof d.machine_file_count !== 'undefined' && d.machine_file_count !== null) ? d.machine_file_count : ((d.machine_file_name || d.machine_file_path) ? 1 : 0); %>
+                      <span id="filesBadgeWrap-<%= d.id %>">
+                        <% if (mCount > 0 || d.machine_file_name || d.machine_file_path) { %>
+                          <span class="badge" style="background: #E8F5E9; color: #2E7D32; font-size: 0.74rem; font-weight: 700; padding: 4px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;" title="<%= d.machine_file_name || 'Machine file attached' %>">
+                            <i class="fa-solid fa-check"></i> <%= mCount > 1 ? (mCount + ' files') : 'ZIP' %> <%= d.machine_file_size_formatted ? '(' + d.machine_file_size_formatted + ')' : '' %>
+                          </span>
+                        <% } else { %>
+                          <span class="badge" style="background: #FFEBEE; color: #C62828; font-size: 0.74rem; font-weight: 700; padding: 4px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;">
+                            <i class="fa-solid fa-xmark"></i> No file
+                          </span>
+                        <% } %>
+                      </span>
+                      <button type="button" class="inline-col-pencil" onclick="inlineDesigns.openFilesPopover('<%= d.id %>', this)" title="Quick edit download files &amp; labels" aria-label="Edit download files"><i class="fa-solid fa-pen"></i></button>
+                    </div>
                   </td>
                   <td style="white-space: nowrap; vertical-align: middle; padding: 0.75rem 0.8rem;">
                     <div class="inline-price-cell" id="priceCell-<%= d.id %>" data-id="<%= d.id %>" data-mrp="<%= d.price %>" data-price="<%= d.sale_price !== null && d.sale_price !== undefined ? d.sale_price : d.price %>" style="white-space: nowrap;">
-                      <div class="price-display-wrapper" onclick="startInlinePriceEdit('<%= d.id %>')" title="Click to edit selling price" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px; transition: all 0.15s; border: 1px dashed transparent;">
+                      <div class="price-display-wrapper" onclick="inlineDesigns.startPriceEdit('<%= d.id %>')" title="Click to edit selling price &amp; MRP" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px; transition: all 0.15s; border: 1px dashed transparent;">
                         <strong class="price-val" style="font-size: 0.9rem; color: var(--admin-text-dark); display: inline-flex; align-items: baseline; gap: 2px; font-weight: 700;">
                           <span>₹</span><span id="priceVal-<%= d.id %>"><%= d.sale_price !== null && d.sale_price !== undefined ? d.sale_price : d.price %></span>
                         </strong>
                         <i class="fa-solid fa-pen" style="font-size: 0.65rem; color: var(--admin-text-muted); opacity: 0.7;"></i>
                       </div>
-                      <div class="price-edit-wrapper" id="priceEditBox-<%= d.id %>" style="display: none; align-items: center; gap: 4px; margin-top: 4px;">
-                        <span style="font-size: 0.82rem; font-weight: 600; color: var(--admin-primary);">₹</span>
-                        <input type="number" step="0.01" min="1" id="priceInput-<%= d.id %>" value="<%= d.sale_price !== null && d.sale_price !== undefined ? d.sale_price : d.price %>" style="width: 75px; height: 28px; padding: 2px 6px; font-size: 0.82rem; font-weight: 600; border-radius: 4px; border: 1px solid var(--admin-primary);" onkeydown="handleInlinePriceKey(event, '<%= d.id %>')">
-                        <button type="button" onclick="saveInlinePrice('<%= d.id %>')" style="height: 28px; width: 28px; border-radius: 4px; background: #2E7D32; color: #FFF; border: none; cursor: pointer; font-size: 0.72rem;" title="Save (Enter)"><i class="fa-solid fa-check"></i></button>
-                        <button type="button" onclick="cancelInlinePriceEdit('<%= d.id %>')" style="height: 28px; width: 28px; border-radius: 4px; background: #E0E0E0; color: #333; border: none; cursor: pointer; font-size: 0.72rem;" title="Cancel (Esc)"><i class="fa-solid fa-xmark"></i></button>
+                      <div class="price-edit-wrapper" id="priceEditBox-<%= d.id %>" style="display: none; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 4px;">
+                        <div style="display: flex; align-items: center; gap: 4px;">
+                          <span style="font-size: 0.72rem; font-weight: 600; color: var(--admin-primary); min-width: 24px;">Sell</span>
+                          <input type="number" step="0.01" min="1" id="priceInput-<%= d.id %>" value="<%= d.sale_price !== null && d.sale_price !== undefined ? d.sale_price : d.price %>" style="width: 72px; height: 26px; padding: 2px 6px; font-size: 0.8rem; font-weight: 600; border-radius: 4px; border: 1px solid var(--admin-primary);" onkeydown="inlineDesigns.handlePriceKey(event, '<%= d.id %>')">
+                          <button type="button" onclick="inlineDesigns.savePriceEdit('<%= d.id %>')" class="inline-save-btn" style="height: 26px; width: 26px;" title="Save (Enter)"><i class="fa-solid fa-check"></i></button>
+                          <button type="button" onclick="inlineDesigns.cancelPriceEdit('<%= d.id %>')" class="inline-cancel-btn" style="height: 26px; width: 26px;" title="Cancel (Esc)"><i class="fa-solid fa-xmark"></i></button>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 4px;">
+                          <span style="font-size: 0.72rem; font-weight: 600; color: var(--admin-text-muted); min-width: 24px;">MRP</span>
+                          <input type="number" step="0.01" min="1" id="mrpInput-<%= d.id %>" value="<%= d.price %>" style="width: 72px; height: 24px; padding: 2px 6px; font-size: 0.76rem; border-radius: 4px; border: 1px solid var(--admin-border);" onkeydown="inlineDesigns.handlePriceKey(event, '<%= d.id %>')">
+                        </div>
                       </div>
                       <div style="margin-top: 2px; font-size: 0.72rem;">
                         <% if (d.sale_price && d.price > d.sale_price) { %>
@@ -574,29 +654,34 @@
                         stitchTot = (_dF || 0) + (_dB || 0) + (_dS || 0);
                       }
                     %>
-                    <% if (stitchTot !== null && stitchTot > 0) { %>
-                      <div style="font-size: 0.88rem; font-weight: 700; color: var(--admin-text-dark); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;">
-                        <span><%= Number(stitchTot).toLocaleString('en-IN') %></span>
-                        <% if (_dIsManual) { %>
-                          <span style="font-size: 0.65rem; background: #FFF8E1; color: #F57F17; border: 1px solid #FFE082; padding: 1px 4px; border-radius: 4px; font-weight: 600;" title="Manual Total Override">Manual</span>
+                    <div id="stitchCell-<%= d.id %>" data-id="<%= d.id %>" data-front="<%= _dF !== null ? _dF : '' %>" data-back="<%= _dB !== null ? _dB : '' %>" data-sleeve="<%= _dS !== null ? _dS : '' %>" data-total="<%= stitchTot !== null ? stitchTot : '' %>" data-manual="<%= _dIsManual ? '1' : '0' %>" class="inline-cell-flex" style="align-items: flex-start;">
+                      <div id="stitchDisplay-<%= d.id %>">
+                        <% if (stitchTot !== null && stitchTot > 0) { %>
+                          <div style="font-size: 0.88rem; font-weight: 700; color: var(--admin-text-dark); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;">
+                            <span><%= Number(stitchTot).toLocaleString('en-IN') %></span>
+                            <% if (_dIsManual) { %>
+                              <span style="font-size: 0.65rem; background: #FFF8E1; color: #F57F17; border: 1px solid #FFE082; padding: 1px 4px; border-radius: 4px; font-weight: 600;" title="Manual Total Override">Manual</span>
+                            <% } %>
+                          </div>
+                          <% if (_dHasParts) { %>
+                            <div style="font-size: 0.72rem; color: var(--admin-text-muted); margin-top: 2px; white-space: nowrap; line-height: 1.3;">
+                              <% const comp = []; %>
+                              <% if (_dF !== null) comp.push('F: ' + _dF.toLocaleString('en-IN')); %>
+                              <% if (_dB !== null) comp.push('B: ' + _dB.toLocaleString('en-IN')); %>
+                              <% if (_dS !== null) comp.push('S: ' + _dS.toLocaleString('en-IN')); %>
+                              <%= comp.join(' · ') %>
+                            </div>
+                          <% } %>
+                        <% } else { %>
+                          <span style="color: var(--admin-text-muted); font-size: 0.84rem;">-</span>
                         <% } %>
                       </div>
-                      <% if (_dHasParts) { %>
-                        <div style="font-size: 0.72rem; color: var(--admin-text-muted); margin-top: 2px; white-space: nowrap; line-height: 1.3;">
-                          <% const comp = []; %>
-                          <% if (_dF !== null) comp.push('F: ' + _dF.toLocaleString('en-IN')); %>
-                          <% if (_dB !== null) comp.push('B: ' + _dB.toLocaleString('en-IN')); %>
-                          <% if (_dS !== null) comp.push('S: ' + _dS.toLocaleString('en-IN')); %>
-                          <%= comp.join(' · ') %>
-                        </div>
-                      <% } %>
-                    <% } else { %>
-                      <span style="color: var(--admin-text-muted); font-size: 0.84rem;">-</span>
-                    <% } %>
+                      <button type="button" class="inline-col-pencil" onclick="inlineDesigns.openStitchesPopover('<%= d.id %>', this)" title="Edit stitch counts" aria-label="Edit stitches"><i class="fa-solid fa-pen"></i></button>
+                    </div>
                   </td>
                   <td style="white-space: nowrap; vertical-align: middle; padding: 0.75rem 0.8rem;">
                     <label class="switch-toggle" style="display: inline-flex; align-items: center; gap: 8px; margin: 0; cursor: pointer;">
-                      <input type="checkbox" <%= d.is_active ? 'checked' : '' %> onchange="toggleDesignStatus('<%= d.id %>', this)">
+                      <input type="checkbox" <%= d.is_active ? 'checked' : '' %> aria-label="Toggle design active status for <%= d.title %>" onchange="inlineDesigns.toggleStatus('<%= d.id %>', this)">
                       <span class="slider-round"></span>
                       <span id="statusLabel-<%= d.id %>" style="font-size: 0.78rem; font-weight: 600; color: <%= d.is_active ? '#2E7D32' : 'var(--admin-text-muted)' %>;"><%= d.is_active ? 'Active' : 'Inactive' %></span>
                     </label>
@@ -689,45 +774,7 @@
   </div>
 </div>
 
-<!-- Delete All Designs Confirmation Modal -->
-<div id="deleteAllDesignsModal" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; z-index: 99999; padding: 1rem;">
-  <div style="background: #FFFFFF; border-radius: 16px; padding: 1.8rem; width: 100%; max-width: 480px; box-shadow: 0 10px 40px rgba(0,0,0,0.25); position: relative; border: 1px solid var(--admin-border);">
-    <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 1rem;">
-      <div style="width: 44px; height: 44px; border-radius: 50%; background: #FFEBEE; color: #900C3F; display: flex; align-items: center; justify-content: center; font-size: 1.3rem; flex-shrink: 0;">
-        <i class="fa-solid fa-triangle-exclamation"></i>
-      </div>
-      <div>
-        <h3 style="font-family: var(--font-heading); font-size: 1.25rem; font-weight: 700; color: var(--admin-text-dark); margin: 0 0 2px 0;">Delete ALL Designs</h3>
-        <span style="font-size: 0.78rem; color: #C62828; font-weight: 700; text-transform: uppercase;">Dangerous Administrative Action</span>
-      </div>
-    </div>
-
-    <p style="font-size: 0.86rem; color: var(--admin-text-dark); line-height: 1.5; margin-bottom: 1.2rem; background: #FFEBEE; padding: 12px 14px; border-radius: 10px; border-left: 4px solid #900C3F;">
-      <strong>Safety Guard:</strong> This will remove all active designs from the public store catalog. An <strong>automatic database backup</strong> will be generated immediately before execution, and designs will be safely archived with <strong>30-day recovery protection</strong>.
-    </p>
-
-    <div style="margin-bottom: 1rem;">
-      <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--admin-text-dark); margin-bottom: 5px;">
-        1. Type <span style="background: #FEE2E2; color: #991B1B; padding: 2px 6px; border-radius: 4px; font-family: monospace;">DELETE ALL</span> to confirm:
-      </label>
-      <input type="text" id="deleteAllConfirmInput" placeholder="Type DELETE ALL here" oninput="checkDeleteAllSafety()" style="width: 100%; height: 38px; border-radius: 8px; border: 1px solid var(--admin-border); padding: 0 12px; font-size: 0.88rem; font-weight: 600;">
-    </div>
-
-    <div style="margin-bottom: 1.4rem;">
-      <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--admin-text-dark); margin-bottom: 5px;">
-        2. Enter Admin Password:
-      </label>
-      <input type="password" id="deleteAllPasswordInput" placeholder="Your Administrator Password" oninput="checkDeleteAllSafety()" style="width: 100%; height: 38px; border-radius: 8px; border: 1px solid var(--admin-border); padding: 0 12px; font-size: 0.88rem;">
-    </div>
-
-    <div style="display: flex; gap: 10px; justify-content: flex-end;">
-      <button type="button" onclick="closeDeleteAllModal()" class="btn btn-outline" style="height: 40px; padding: 0 1.2rem; border-radius: 8px; font-weight: 600; font-size: 0.88rem;">Cancel</button>
-      <button type="button" id="confirmDeleteAllBtn" onclick="executeDeleteAllDesigns()" disabled class="btn" style="height: 40px; padding: 0 1.4rem; border-radius: 8px; font-weight: 700; font-size: 0.88rem; background: #900C3F; color: #FFFFFF; border: none; cursor: not-allowed; opacity: 0.5;">
-        <i class="fa-solid fa-trash-can"></i> Delete All Designs
-      </button>
-    </div>
-  </div>
-</div>
+<!-- Delete Design Modal ends above -->
 
 <!-- Bulk Import Modal (3-Step Robust Importer) -->
 <div id="bulkImportModal" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.65); backdrop-filter: blur(4px); z-index: 999999; align-items: center; justify-content: center; padding: 1.5rem;">
@@ -2772,9 +2819,11 @@
   window.CSRF_TOKEN = '<%= typeof csrfToken !== "undefined" ? csrfToken : "" %>';
   window.TOTAL_FILTERED_DESIGNS = <%= typeof total !== "undefined" ? total : 0 %>;
   window.CURRENT_PAGE_DESIGN_COUNT = <%= designs ? designs.length : 0 %>;
+  window.ADMIN_CATEGORIES = <%- JSON.stringify((typeof categories !== "undefined" && categories ? categories : []).map(c => ({ id: c.id, name: c.name, slug: c.slug }))) %>;
 </script>
 <script src="/public/js/admin/chunk-uploader.js?v=<%= Date.now() %>"></script>
 <script src="/public/js/admin/designs.js?v=<%= Date.now() %>"></script>
+<script src="/public/js/admin-designs-inline.js?v=<%= Date.now() %>"></script>
 <script src="/public/js/admin/bulk-stitch.js"></script>
 <script src="/public/js/admin/bulk-replace-images.js?v=2"></script>
 <script src="/public/js/sort-dropdown.js"></script>

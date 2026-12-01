@@ -132,6 +132,7 @@ router.get('/admin/designs/import-job-status/:batchId', adminDesignController.ge
 router.post('/admin/designs/import-rollback/:batchId', adminDesignController.postImportRollback);
 router.get('/admin/designs/import-error-report/:batchId', adminDesignController.downloadImportErrorReport);
 // Multiple Files per Design - Chunked Upload & File Management Endpoints
+router.get('/admin/api/designs/:id/files', adminDesignController.getDesignFilesInline);
 router.post('/admin/api/designs/upload-chunk', bulkZipChunkMiddleware, adminDesignController.uploadDesignFileChunk);
 router.post('/admin/api/designs/upload-complete', adminDesignController.uploadDesignFileComplete);
 router.post('/admin/api/designs/:designId/files/update-label/:fileId', adminDesignController.updateFileLabel);
@@ -161,6 +162,7 @@ router.post('/admin/api/bulk-price/count', adminDesignController.getBulkPriceCou
 router.post('/admin/api/bulk-price/preview', upload.single('file'), adminDesignController.getBulkPricePreview);
 router.post('/admin/api/bulk-price/apply', adminDesignController.applyBulkPriceUpdate);
 router.post('/admin/api/designs/:id/inline-price', adminDesignController.updateInlinePrice);
+router.post('/admin/api/designs/:id/inline-update', adminDesignController.updateInlineField);
 
 // Bulk Stitch Updates & Design Export
 router.get('/admin/designs/bulk-stitch/template', adminDesignController.downloadBulkStitchTemplate);
