@@ -31,6 +31,10 @@ router.get('/admin/logout', adminAuthController.logout);
 // CSRF Token endpoint for client-side AJAX requests & dynamic refreshes
 router.get(['/admin/api/csrf-token', '/api/csrf-token'], (req, res) => {
   const token = typeof req.csrfToken === 'function' ? req.csrfToken() : (req.session?.csrfSecret || res.locals?.csrfToken || '');
+  if (req.session && typeof req.session.touch === 'function') {
+    req.session.touch();
+  }
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.json({
     success: true,
     csrfToken: token,

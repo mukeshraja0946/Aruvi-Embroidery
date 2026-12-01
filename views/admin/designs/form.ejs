@@ -403,6 +403,27 @@
                 </div>
               </div>
 
+              <!-- Chunk Upload Error & Resume Box -->
+              <div id="downloadUploadErrorBox" style="display: none; background: #FFEBEE; border: 1.5px solid #EF5350; color: #C62828; padding: 12px 16px; border-radius: 12px; font-size: 0.84rem; margin-top: 14px;">
+                <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+                  <div style="display: flex; align-items: flex-start; gap: 8px; flex: 1; min-width: 220px;">
+                    <i class="fa-solid fa-triangle-exclamation" style="font-size: 1.15rem; color: #C62828; margin-top: 2px;"></i>
+                    <div>
+                      <strong style="display: block; font-size: 0.88rem; margin-bottom: 2px; color: #B71C1C;">Upload Paused: Token or Connection Issue</strong>
+                      <span id="downloadUploadErrorMsg" style="color: #491212; display: block; line-height: 1.4;">Security token mismatch or expired. Click Refresh &amp; Retry to resume from this chunk.</span>
+                    </div>
+                  </div>
+                  <div style="display: flex; align-items: center; gap: 8px;">
+                    <button type="button" id="downloadUploadRetryBtn" class="btn btn-sm" style="background: #C62828; border: 1px solid #B71C1C; color: #FFFFFF; font-weight: 700; padding: 6px 14px; font-size: 0.82rem; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
+                      <i class="fa-solid fa-rotate-right"></i> Refresh &amp; Retry
+                    </button>
+                    <button type="button" id="downloadUploadCancelBtn" class="btn btn-sm" style="background: #FFFFFF; border: 1px solid #D8CFC4; color: var(--admin-text-dark); padding: 6px 12px; font-size: 0.82rem; border-radius: 8px; cursor: pointer;">
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <!-- Duplicate Warning Alert Box -->
               <div id="duplicateChecksumWarning" style="display: none; background: #FFF8E1; border: 1px solid #FFE082; color: #8D6E63; padding: 10px 14px; border-radius: 10px; font-size: 0.82rem; margin-top: 12px;">
                 <i class="fa-solid fa-triangle-exclamation" style="color: #F57C00; margin-right: 6px;"></i>

@@ -10892,11 +10892,35 @@ a.site-feature-card:focus-visible,
   display: block;
 }
 
+.variant-pills-container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.format-group-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.format-group-heading {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-muted, #7A6F68);
+  margin: 0;
+  line-height: 1.2;
+}
+
 .variant-pills-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 0.8rem;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 0;
+  padding: 0;
 }
 
 .variant-pill-btn {
@@ -10904,16 +10928,22 @@ a.site-feature-card:focus-visible,
   border: 1.5px solid var(--border-light, #D5C7B8);
   background: #FFFFFF;
   color: var(--text-dark, #2C2523);
-  padding: 8px 14px;
+  padding: 7px 14px;
   border-radius: 8px;
-  font-size: 0.88rem;
+  font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   transition: all 0.18s ease;
   user-select: none;
+  width: auto;
+  max-width: 100%;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  white-space: nowrap;
 }
 
 .variant-pill-btn:hover {

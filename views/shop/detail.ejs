@@ -362,15 +362,15 @@
                 }
               %>
 
-              <div class="variant-pills-container" id="variantPillsContainer" style="display: flex; flex-direction: column; gap: 12px;">
+              <div class="variant-pills-container" id="variantPillsContainer">
                 <% Object.keys(groupedFiles).forEach((grpName, grpIdx) => { %>
                   <div class="format-group-row">
                     <% if (hasGroups && grpName !== 'all') { %>
-                      <div class="format-group-heading" style="font-size: 0.76rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); margin-bottom: 6px;">
+                      <div class="format-group-heading">
                         <%= grpName %>
                       </div>
                     <% } %>
-                    <div class="variant-pills-grid" style="display: flex; flex-wrap: wrap; gap: 8px;">
+                    <div class="variant-pills-grid">
                       <% groupedFiles[grpName].forEach((f, fIdx) => { %>
                         <% 
                           const isPurchased = purchasedFileList.includes(f.id);

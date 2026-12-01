@@ -17,10 +17,48 @@
   let isUploadingFiles = false;
   let labelDebounceTimers = {};
 
+  let activeCsrfToken = null;
+
+  // Global helper to refresh and cache a fresh CSRF token from server
+  async function refreshCsrfToken() {
+    try {
+      const res = await fetch('/admin/api/csrf-token?t=' + Date.now(), {
+        method: 'GET',
+        headers: { 'Accept': 'application/json' },
+        cache: 'no-store'
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.csrfToken) {
+          activeCsrfToken = data.csrfToken;
+          const el = document.querySelector('input[name="_csrf"]');
+          if (el) el.value = data.csrfToken;
+          const meta = document.querySelector('meta[name="csrf-token"]');
+          if (meta) meta.setAttribute('content', data.csrfToken);
+          window.CSRF_TOKEN = data.csrfToken;
+          return data.csrfToken;
+        }
+      }
+    } catch (e) {
+      console.warn('[DesignFiles] refreshCsrfToken notice:', e.message);
+    }
+    return getCsrfToken();
+  }
+
   // Global helper to get CSRF token
   function getCsrfToken() {
+    if (activeCsrfToken) return activeCsrfToken;
     const el = document.querySelector('input[name="_csrf"]');
-    return el ? el.value : (window.CSRF_TOKEN || '');
+    if (el && el.value) {
+      activeCsrfToken = el.value;
+      return el.value;
+    }
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta && meta.content) {
+      activeCsrfToken = meta.content;
+      return meta.content;
+    }
+    return window.CSRF_TOKEN || '';
   }
 
   // Helper to get current design ID
@@ -40,22 +78,31 @@
     window.stagedDownloadFiles = [];
   }
 
+  let activeUploadQueue = [];
+  let currentFileIdx = 0;
+  let pausedChunkState = null;
+
   /**
-   * Uploads a file in 2MB chunks with retry and idempotency.
+   * Uploads a file in 2MB chunks with retry, silent auto-refresh for token mismatches,
+   * and clean resume capability.
    */
-  async function uploadFileInChunks(file, fileKind = 'machine', onProgress = null, replaceFileId = null) {
+  async function uploadFileInChunks(file, fileKind = 'machine', onProgress = null, replaceFileId = null, startChunk = 0, existingUploadId = null) {
     const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
-    const uploadId = 'up_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
-    const token = getCsrfToken();
+    const uploadId = existingUploadId || ('up_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8));
     const designId = getCurrentDesignId();
 
-    for (let c = 0; c < totalChunks; c++) {
+    // Ensure we start with a fresh token
+    let token = await refreshCsrfToken();
+
+    for (let c = startChunk; c < totalChunks; c++) {
       const start = c * CHUNK_SIZE;
       const end = Math.min(file.size, start + CHUNK_SIZE);
       const blob = file.slice(start, end);
 
       let success = false;
       let lastErr = null;
+      let refreshedTokenForChunk = false;
+
       for (let attempt = 1; attempt <= 3; attempt++) {
         try {
           const fd = new FormData();
@@ -65,16 +112,43 @@
           fd.append('totalChunks', String(totalChunks));
           fd.append('_csrf', token);
 
-          const res = await fetch('/admin/api/designs/upload-chunk', {
+          // Dual token transmission: header + query string for proxy resilience
+          const res = await fetch(`/admin/api/designs/upload-chunk?_csrf=${encodeURIComponent(token)}`, {
             method: 'POST',
             headers: { 'X-CSRF-Token': token },
             body: fd
           });
+
+          // Check if response indicates token mismatch or expired session
+          if (res.status === 401 || res.status === 403) {
+            let errJson = null;
+            try { errJson = await res.json(); } catch (_) {}
+            const isCsrf = res.status === 403 || (errJson && (errJson.code === 'EBADCSRF' || (errJson.message && errJson.message.toLowerCase().includes('token'))));
+            
+            if (isCsrf && !refreshedTokenForChunk) {
+              console.warn(`[DesignFiles] Chunk ${c + 1}/${totalChunks} security token mismatch/expired. Silently fetching fresh token and retrying...`);
+              refreshedTokenForChunk = true;
+              token = await refreshCsrfToken();
+              continue; // Silent automatic retry with fresh token!
+            }
+            lastErr = new Error((errJson && errJson.message) || 'Security token mismatch or expired. Please refresh token and try again.');
+            lastErr.isCsrf = true;
+            lastErr.status = res.status;
+            break;
+          }
+
           const data = await res.json();
           if (res.ok && data.success) {
             success = true;
             break;
           } else {
+            const isCsrfMsg = data.code === 'EBADCSRF' || (data.message && data.message.toLowerCase().includes('token'));
+            if (isCsrfMsg && !refreshedTokenForChunk) {
+              console.warn(`[DesignFiles] Chunk ${c + 1}/${totalChunks} token rejected. Silently refreshing token and retrying...`);
+              refreshedTokenForChunk = true;
+              token = await refreshCsrfToken();
+              continue;
+            }
             lastErr = new Error(data.message || 'Chunk error');
           }
         } catch (e) {
@@ -83,7 +157,13 @@
       }
 
       if (!success) {
-        throw new Error(`Failed uploading chunk ${c + 1} of ${totalChunks}: ${lastErr ? lastErr.message : 'Network error'}`);
+        const chunkErr = new Error(`Failed uploading chunk ${c + 1} of ${totalChunks}: ${lastErr ? lastErr.message : 'Network error'}`);
+        chunkErr.chunkIndex = c;
+        chunkErr.uploadId = uploadId;
+        chunkErr.totalChunks = totalChunks;
+        chunkErr.isCsrf = Boolean(lastErr && lastErr.isCsrf);
+        chunkErr.originalError = lastErr;
+        throw chunkErr;
       }
 
       if (onProgress) {
@@ -92,6 +172,7 @@
       }
     }
 
+    // Complete upload
     const completeBody = {
       uploadId,
       totalChunks,
@@ -102,7 +183,7 @@
       _csrf: token
     };
 
-    const compRes = await fetch('/admin/api/designs/upload-complete', {
+    let compRes = await fetch(`/admin/api/designs/upload-complete?_csrf=${encodeURIComponent(token)}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -111,6 +192,22 @@
       },
       body: JSON.stringify(completeBody)
     });
+
+    if (compRes.status === 401 || compRes.status === 403) {
+      // Auto-refresh token and retry complete once
+      token = await refreshCsrfToken();
+      completeBody._csrf = token;
+      compRes = await fetch(`/admin/api/designs/upload-complete?_csrf=${encodeURIComponent(token)}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-CSRF-Token': token
+        },
+        body: JSON.stringify(completeBody)
+      });
+    }
+
     const compData = await compRes.json();
     if (!compRes.ok || !compData.success) {
       throw new Error(compData.message || 'Upload processing failed.');
@@ -118,6 +215,112 @@
 
     if (onProgress) onProgress(100);
     return compData;
+  }
+
+  function showUploadError(fileName, err) {
+    const pBox = document.getElementById('downloadUploadProgressBox');
+    if (pBox) pBox.style.display = 'block';
+
+    const errBox = document.getElementById('downloadUploadErrorBox');
+    const errMsg = document.getElementById('downloadUploadErrorMsg');
+    const pText = document.getElementById('downloadUploadStatusText');
+
+    if (pText) pText.textContent = `Upload paused on "${fileName}"`;
+
+    if (errBox) {
+      if (errMsg) {
+        errMsg.textContent = `Failed uploading chunk ${(err.chunkIndex !== undefined ? err.chunkIndex + 1 : 1)} of ${(err.totalChunks || 1)}: ${err.message}. Click "Refresh & Retry" to resume from this chunk.`;
+      }
+      errBox.style.display = 'block';
+    } else {
+      alert(`Error uploading "${fileName}": ${err.message}`);
+    }
+  }
+
+  async function resumeUploadProcess() {
+    const errBox = document.getElementById('downloadUploadErrorBox');
+    if (errBox) errBox.style.display = 'none';
+
+    const pBox = document.getElementById('downloadUploadProgressBox');
+    const pText = document.getElementById('downloadUploadStatusText');
+    const pBar = document.getElementById('downloadProgressBarInner');
+    const pPct = document.getElementById('downloadUploadPercent');
+    if (pBox) pBox.style.display = 'block';
+
+    isUploadingFiles = true;
+
+    // Refresh token right before resuming
+    await refreshCsrfToken();
+
+    const designId = getCurrentDesignId();
+
+    try {
+      while (currentFileIdx < activeUploadQueue.length) {
+        const f = activeUploadQueue[currentFileIdx];
+        const startChunk = pausedChunkState ? pausedChunkState.chunkIndex : 0;
+        const existingUploadId = pausedChunkState ? pausedChunkState.uploadId : null;
+        pausedChunkState = null;
+
+        if (pText) pText.textContent = `Uploading ${f.name} (${currentFileIdx + 1}/${activeUploadQueue.length})...`;
+
+        let result = null;
+        try {
+          result = await uploadFileInChunks(f, 'machine', (pct) => {
+            if (pBar) pBar.style.width = pct + '%';
+            if (pPct) pPct.textContent = pct + '%';
+          }, null, startChunk, existingUploadId);
+        } catch (err) {
+          // Pause queue at current chunk and show recovery UI with Refresh & Retry button
+          pausedChunkState = {
+            chunkIndex: err.chunkIndex !== undefined ? err.chunkIndex : 0,
+            uploadId: err.uploadId || null
+          };
+          showUploadError(f.name, err);
+          return; // pause execution until user clicks Refresh & Retry
+        }
+
+        if (result && result.file) {
+          if (result.file.duplicateWarning) {
+            const warnBox = document.getElementById('duplicateChecksumWarning');
+            if (warnBox) warnBox.style.display = 'block';
+          }
+          if (result.file.detectedFormats && result.file.detectedFormats.length > 0) {
+            syncDetectedFormats(result.file.detectedFormats);
+          }
+          if (!designId) {
+            const isStagedAlready = window.stagedDownloadFiles.some(item => 
+              (result.file.id && item.id === result.file.id) ||
+              (item.checksum_sha256 && item.checksum_sha256 === result.file.checksum_sha256) ||
+              (item.storage_key && item.storage_key === result.file.storage_key)
+            );
+            if (!isStagedAlready) {
+              window.stagedDownloadFiles.push(result.file);
+              const stagedIn = document.getElementById('stagedFilesInput');
+              if (stagedIn) stagedIn.value = JSON.stringify(window.stagedDownloadFiles);
+            }
+          } else {
+            const stagedIn = document.getElementById('stagedFilesInput');
+            if (stagedIn) stagedIn.value = '[]';
+          }
+          appendDownloadFileRow(result.file);
+        }
+
+        currentFileIdx++;
+      }
+
+      // All files complete
+      activeUploadQueue = [];
+      currentFileIdx = 0;
+      pausedChunkState = null;
+      if (pText) pText.textContent = 'All files uploaded successfully!';
+      if (pBar) pBar.style.width = '100%';
+      if (pPct) pPct.textContent = '100%';
+      setTimeout(() => { if (pBox) pBox.style.display = 'none'; }, 1200);
+    } finally {
+      isUploadingFiles = false;
+      const fin = document.getElementById('multiDownloadFileInput');
+      if (fin) fin.value = '';
+    }
   }
 
   /**
@@ -139,68 +342,14 @@
       return;
     }
 
-    isUploadingFiles = true;
-    const pBox = document.getElementById('downloadUploadProgressBox');
-    const pText = document.getElementById('downloadUploadStatusText');
-    const pBar = document.getElementById('downloadProgressBarInner');
-    const pPct = document.getElementById('downloadUploadPercent');
-    if (pBox) pBox.style.display = 'block';
+    activeUploadQueue = fileList;
+    currentFileIdx = 0;
+    pausedChunkState = null;
 
-    const designId = getCurrentDesignId();
+    const errBox = document.getElementById('downloadUploadErrorBox');
+    if (errBox) errBox.style.display = 'none';
 
-    try {
-      for (let i = 0; i < fileList.length; i++) {
-        const f = fileList[i];
-        if (pText) pText.textContent = `Uploading ${f.name} (${i + 1}/${fileList.length})...`;
-        if (pBar) pBar.style.width = '0%';
-        if (pPct) pPct.textContent = '0%';
-
-        try {
-          const result = await uploadFileInChunks(f, 'machine', (pct) => {
-            if (pBar) pBar.style.width = pct + '%';
-            if (pPct) pPct.textContent = pct + '%';
-          });
-
-          if (result.file && result.file.duplicateWarning) {
-            const warnBox = document.getElementById('duplicateChecksumWarning');
-            if (warnBox) warnBox.style.display = 'block';
-          }
-
-          if (result.file && result.file.detectedFormats && result.file.detectedFormats.length > 0) {
-            syncDetectedFormats(result.file.detectedFormats);
-          }
-
-          // If creating a brand new design (no designId yet), stage file for create submit
-          if (!designId) {
-            // Check for duplicate in stagedDownloadFiles array
-            const isStagedAlready = window.stagedDownloadFiles.some(item => 
-              (result.file.id && item.id === result.file.id) ||
-              (item.checksum_sha256 && item.checksum_sha256 === result.file.checksum_sha256) ||
-              (item.storage_key && item.storage_key === result.file.storage_key)
-            );
-            if (!isStagedAlready) {
-              window.stagedDownloadFiles.push(result.file);
-              const stagedIn = document.getElementById('stagedFilesInput');
-              if (stagedIn) stagedIn.value = JSON.stringify(window.stagedDownloadFiles);
-            }
-          } else {
-            // On edit page: files are already persisted in DB by upload-complete endpoint!
-            // Ensure stagedFilesInput remains empty so publish/save never tries to re-insert them
-            const stagedIn = document.getElementById('stagedFilesInput');
-            if (stagedIn) stagedIn.value = '[]';
-          }
-
-          appendDownloadFileRow(result.file);
-        } catch (err) {
-          alert(`Error uploading "${f.name}": ${err.message}`);
-        }
-      }
-    } finally {
-      isUploadingFiles = false;
-      if (pBox) setTimeout(() => { pBox.style.display = 'none'; }, 1000);
-      const fin = document.getElementById('multiDownloadFileInput');
-      if (fin) fin.value = '';
-    }
+    await resumeUploadProcess();
   }
 
   /**
@@ -657,6 +806,30 @@
         if (this.files && this.files.length > 0) {
           handleDownloadFilesSelect(this.files);
         }
+      });
+    }
+
+    // Bind Upload Error Retry & Dismiss buttons
+    const retryBtn = document.getElementById('downloadUploadRetryBtn');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', function () {
+        resumeUploadProcess();
+      });
+    }
+
+    const cancelBtn = document.getElementById('downloadUploadCancelBtn');
+    if (cancelBtn) {
+      cancelBtn.addEventListener('click', function () {
+        const errBox = document.getElementById('downloadUploadErrorBox');
+        if (errBox) errBox.style.display = 'none';
+        const pBox = document.getElementById('downloadUploadProgressBox');
+        if (pBox) pBox.style.display = 'none';
+        activeUploadQueue = [];
+        currentFileIdx = 0;
+        pausedChunkState = null;
+        isUploadingFiles = false;
+        const fin = document.getElementById('multiDownloadFileInput');
+        if (fin) fin.value = '';
       });
     }
 
