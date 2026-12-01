@@ -1,8 +1,8 @@
 <%- include('../partials/header') %>
 
-  <div class="container" style="margin-top: 2rem; margin-bottom: 5rem;">
+  <div class="container" style="margin-top: var(--space-md); margin-bottom: var(--space-xl);">
     <!-- Breadcrumb Trail matching Reference -->
-    <div class="breadcrumb-trail" style="margin-bottom: 2rem;">
+    <div class="breadcrumb-trail" style="margin-bottom: var(--space-md);">
       <a href="/">Home</a> &nbsp;>&nbsp;
       <a href="/designs">Designs</a> &nbsp;>&nbsp;
       <a href="/category/<%= design.category_slug || 'floral-designs' %>">
@@ -369,13 +369,23 @@
                     function getFormatDisplayLabel(f, fIdx) {
                     if (!f) return '';
                     if (f.display_label && String(f.display_label).trim()) return String(f.display_label).trim();
-                    const rawFmt = (f.format_label && f.format_label.trim()) || '';
-                    const isGeneric = (rawFmt.toUpperCase() === 'ZIP' || rawFmt.toUpperCase() === 'RAR');
-                    if (rawFmt && !isGeneric) return rawFmt;
-                    const alt = (f.label && f.label.trim()) || '';
                     const orig = (f.original_name || '').trim();
                     const fn = (f.file_name || '').trim();
+                    const stripExt = (name) => {
+                      const clean = String(name || '').trim();
+                      const idx = clean.lastIndexOf('.');
+                      return idx > 0 ? clean.slice(0, idx).trim() : clean;
+                    };
+                    const rawFmt = (f.format_label && f.format_label.trim()) || '';
+                    const isGeneric = (rawFmt.toUpperCase() === 'ZIP' || rawFmt.toUpperCase() === 'RAR');
+                    if (rawFmt && !isGeneric) {
+                      if (rawFmt === orig || rawFmt === fn) return stripExt(rawFmt);
+                      return rawFmt;
+                    }
+                    const alt = (f.label && f.label.trim()) || '';
                     if (alt && alt.toUpperCase() !== 'ZIP' && alt.toUpperCase() !== 'RAR' && alt !== orig && alt !== fn) return alt;
+                    const verbatim = stripExt(orig || fn);
+                    if (verbatim) return verbatim;
                     const ext = (f.file_format || '').trim();
                     if (ext && ext.toUpperCase() !== 'ZIP' && ext.toUpperCase() !== 'RAR') return ext.toUpperCase();
                     return 'Format ' + ((fIdx !== undefined ? fIdx : 0) + 1);

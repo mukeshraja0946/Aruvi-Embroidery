@@ -1,7 +1,7 @@
 <%- include('../partials/header') %>
 
-<div class="container" style="margin-top: 3rem; margin-bottom: 5rem; max-width: 600px;">
-  <div style="background: #FFFFFF; border: 1px solid var(--border-color, #E8E0D5); border-radius: 16px; padding: 2.5rem; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.04);">
+<div class="container" style="margin-top: var(--space-lg); margin-bottom: var(--space-xl); max-width: 600px;">
+  <div style="background: #FFFFFF; border: 1px solid var(--border-color, #E8E0D5); border-radius: 16px; padding: var(--space-xl) var(--space-lg); text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.04);">
     <% if (typeof unsubscribed !== 'undefined' && unsubscribed) { %>
       <div style="width: 70px; height: 70px; background: #E8F5E9; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 1.5rem; color: #2E7D32; font-size: 2rem;">
         <i class="fa-solid fa-circle-check"></i>

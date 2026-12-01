@@ -314,6 +314,7 @@ exports.getDesignDetail = async (req, res, next) => {
     const userWishlistDesignIds = (userWishlist || []).map(w => w.id || w.design_id || w.wishlist_id);
 
     // Downloadable machine files from design_files table
+    await Design.repairNormalizedFormatLabels();
     let downloadFiles = [];
     if (db.isConnected()) {
       downloadFiles = await db.query(

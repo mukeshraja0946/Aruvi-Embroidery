@@ -416,13 +416,25 @@ class Design {
   }
 
   /**
-   * Keyword-based machine format detector using the Admin Format Keyword Dictionary.
-   * Scans the original filename (stripping design title/SKU tokens and container extensions)
-   * and direct machine file extension (excluding .zip/.rar/.7z/.png containers) for the
-   * LONGEST matching keyword first.
-   * Returns { format_label, format_group, matchedKeyword } or null if nothing matches.
+   * Returns the file's original filename with ONLY the final file extension removed
+   * (e.g. "JEF (USHA 450E) 1.zip" -> "JEF (USHA 450E) 1"). Verbatim: preserves exact
+   * case, parentheses, spaces, and trailing numbers.
    */
-  static detectFormatFromFilename(filename, designContext = {}, dictionary = null) {
+  static getVerbatimFilenameLabel(filename) {
+    const raw = path.basename(String(filename || '').trim());
+    if (!raw) return '';
+    const ext = path.extname(raw);
+    const stem = (ext ? raw.slice(0, -ext.length) : raw).trim();
+    return stem;
+  }
+
+  /**
+   * Keyword-based GROUP detector using the Admin Format Keyword Dictionary.
+   * Scans the filename (stripping design title/SKU tokens and container extensions)
+   * and direct machine file extension for the LONGEST matching keyword first.
+   * Returns { format_group, matchedKeyword } or null. NEVER alters the visible label text.
+   */
+  static detectGroupFromFilename(filename, designContext = {}, dictionary = null) {
     const dict = (Array.isArray(dictionary) && dictionary.length > 0)
       ? dictionary
       : Setting.getDefaultFormatKeywordDictionary();
@@ -441,11 +453,11 @@ class Design {
     if (!searchTarget) return null;
 
     const sortedEntries = [...dict]
-      .filter(r => r && r.keyword && r.label)
+      .filter(r => r && r.keyword)
       .map(r => ({
         keyword: String(r.keyword).trim(),
         normKw: this.normalizeFormatScanText(r.keyword),
-        label: String(r.label).trim(),
+        label: String(r.label || '').trim(),
         group: String(r.group || '').trim()
       }))
       .filter(r => r.normKw.length > 0)
@@ -456,8 +468,7 @@ class Design {
       const regex = new RegExp(`(?:^|\\s)${escKw}(?:\\s|$)`, 'i');
       if (regex.test(searchTarget)) {
         return {
-          format_label: entry.label,
-          format_group: entry.group || entry.label.split(/[\s(]+/)[0].toUpperCase(),
+          format_group: entry.group || entry.normKw.split(/\s+/)[0].toUpperCase(),
           matchedKeyword: entry.keyword
         };
       }
@@ -466,16 +477,40 @@ class Design {
     return null;
   }
 
+  /**
+   * Auto-detection helper:
+   * - format_label: ALWAYS the verbatim filename stem (extension stripped only, never rewritten).
+   * - format_group: detected via the Format Keyword Dictionary (longest keyword first, ignoring design title/SKU).
+   */
+  static detectFormatFromFilename(filename, designContext = {}, dictionary = null) {
+    const verbatimLabel = this.getVerbatimFilenameLabel(filename);
+    if (!verbatimLabel) return null;
+
+    const groupMatch = this.detectGroupFromFilename(filename, designContext, dictionary);
+    return {
+      format_label: verbatimLabel,
+      format_group: groupMatch ? groupMatch.format_group : null,
+      matchedKeyword: groupMatch ? groupMatch.matchedKeyword : null
+    };
+  }
+
   static hasExplicitFormatLabel(f) {
     if (!f) return false;
     const rawFmt = (f.format_label && String(f.format_label).trim()) || '';
     const isGenericFmt = (rawFmt.toUpperCase() === 'ZIP' || rawFmt.toUpperCase() === 'RAR');
-    if (rawFmt && !isGenericFmt) return rawFmt;
+    const orig = (f.original_name || '').trim();
+    const fn = (f.file_name || '').trim();
+    if (rawFmt && !isGenericFmt) {
+      // If a legacy row saved the raw filename WITH extension (e.g. "AED 1 (1).DST"), strip extension verbatim
+      if ((orig && rawFmt === orig) || (fn && rawFmt === fn)) {
+        const stripped = this.getVerbatimFilenameLabel(rawFmt);
+        return stripped || rawFmt;
+      }
+      return rawFmt;
+    }
 
     const alt = (f.label && String(f.label).trim()) || '';
     const isGenericAlt = (alt.toUpperCase() === 'ZIP' || alt.toUpperCase() === 'RAR');
-    const orig = (f.original_name || '').trim();
-    const fn = (f.file_name || '').trim();
     if (alt && !isGenericAlt && alt !== orig && alt !== fn) {
       return alt;
     }
@@ -487,10 +522,8 @@ class Design {
     const explicit = this.hasExplicitFormatLabel(f);
     if (explicit) return explicit;
 
-    const detected = this.detectFormatFromFilename(f.original_name || f.file_name || '', designContext, dictionary);
-    if (detected && detected.format_label) {
-      return detected.format_label;
-    }
+    const verbatim = this.getVerbatimFilenameLabel(f.original_name || f.file_name || '');
+    if (verbatim) return verbatim;
 
     return 'Format ' + ((idx !== undefined ? idx : 0) + 1);
   }
@@ -498,9 +531,9 @@ class Design {
   /**
    * Infers format_group for a file when explicit group is empty:
    * 1. Use explicit format_group if provided.
-   * 2. Match against Format Keyword Dictionary using the label or filename (longest keyword first).
-   * 3. Match an existing sibling group used on the same design (e.g. sibling has "JEF", label starts with "JEF").
-   * 4. Neutral fallback ("Formats") if nothing matches (never guess raw project prefix like "ARUVI").
+   * 2. Match against Format Keyword Dictionary (strictly for group clustering, ignoring design title/SKU).
+   * 3. Match an existing sibling group used on the same design.
+   * 4. Neutral fallback ("Formats") if nothing matches (never use design name like "ARUVI" as a group).
    */
   static inferFileGroup(label, explicitGroup = null, existingSiblingGroups = [], dictionary = null, filename = '', designContext = {}) {
     const exp = explicitGroup !== null && explicitGroup !== undefined ? String(explicitGroup).trim() : '';
@@ -511,17 +544,17 @@ class Design {
       ? dictionary
       : Setting.getDefaultFormatKeywordDictionary();
 
-    if (lbl && !/^Format\s+\d+$/i.test(lbl)) {
-      const fromLabel = this.detectFormatFromFilename(lbl, {}, dict);
-      if (fromLabel && fromLabel.format_group) {
-        return fromLabel.format_group;
+    if (filename) {
+      const fromFilename = this.detectGroupFromFilename(filename, designContext, dict);
+      if (fromFilename && fromFilename.format_group) {
+        return fromFilename.format_group;
       }
     }
 
-    if (filename) {
-      const fromFilename = this.detectFormatFromFilename(filename, designContext, dict);
-      if (fromFilename && fromFilename.format_group) {
-        return fromFilename.format_group;
+    if (lbl && !/^Format\s+\d+$/i.test(lbl)) {
+      const fromLabel = this.detectGroupFromFilename(lbl, designContext, dict);
+      if (fromLabel && fromLabel.format_group) {
+        return fromLabel.format_group;
       }
     }
 
@@ -541,22 +574,13 @@ class Design {
       }
     }
 
-    if (lbl && !/^Format\s+\d+$/i.test(lbl)) {
-      const firstWord = (lbl.match(/^([^\s(]+)/) || [])[1] || '';
-      const titleWords = new Set(String(designContext && designContext.title ? designContext.title : '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean));
-      if (firstWord && !titleWords.has(firstWord.toUpperCase())) {
-        return firstWord.toUpperCase();
-      }
-    }
-
     return 'Formats';
   }
 
   /**
    * Builds Available Formats list directly from design_files rows:
-   * - Uses each file's explicit format_label if present, else keyword-dictionary auto-detected label.
-   * - Never injects group names as separate pills, never falls back to raw filenames like "ARUVI (USHA 550E) 1".
-   * - De-duplicates only identical labels.
+   * - Uses each file's explicit format_label if present, else the verbatim filename (extension stripped).
+   * - Never rewrites labels through dictionary normalization, never injects group names, and de-duplicates only identical labels.
    */
   static buildAvailableFormatsFromFiles(files, designContext = {}, dictionary = null) {
     if (!Array.isArray(files) || files.length === 0) return [];
@@ -572,13 +596,110 @@ class Design {
         continue;
       }
 
-      const detected = this.detectFormatFromFilename(f.original_name || f.file_name || '', designContext, dictionary);
-      if (detected && detected.format_label) {
-        labels.push(detected.format_label);
+      if (machineFiles.length >= 2) {
+        const verbatim = this.getVerbatimFilenameLabel(f.original_name || f.file_name || '');
+        if (verbatim) {
+          labels.push(verbatim);
+        }
       }
     }
 
     return [...new Set(labels.filter(Boolean))];
+  }
+
+  /**
+   * Idempotently repairs existing DB rows whose format_label was previously rewritten into a
+   * shortened canonical dictionary label (e.g. "JEF USHA 450E" instead of "JEF (USHA 450E) 1")
+   * or left as NULL/''/'ZIP'/'RAR' on multi-file designs, re-deriving verbatim from original_name.
+   */
+  static async repairNormalizedFormatLabels(force = false) {
+    if (!db.isConnected()) return { updatedCount: 0, affectedDesigns: [], unrecoverable: [] };
+    if (!force && Design._verbatimRepairDone) return { updatedCount: 0, affectedDesigns: [], unrecoverable: [] };
+    Design._verbatimRepairDone = true;
+
+    try {
+      const dict = await Setting.getFormatKeywordDictionary().catch(() => Setting.getDefaultFormatKeywordDictionary());
+      const canonicalMap = new Map();
+      for (const entry of dict) {
+        if (entry && entry.label) {
+          canonicalMap.set(entry.label.trim().toUpperCase(), entry);
+        }
+      }
+
+      const rows = await db.query(
+        `SELECT df.id, df.design_id, df.format_label, df.label, df.format_group, df.original_name, df.file_name,
+                d.title AS design_title, d.sku AS design_sku
+         FROM design_files df
+         JOIN designs d ON d.id = df.design_id
+         WHERE df.is_preview = 0 AND df.file_kind != 'image' AND (df.retired_at IS NULL)`
+      ) || [];
+
+      const countByDesign = {};
+      for (const r of rows) {
+        countByDesign[r.design_id] = (countByDesign[r.design_id] || 0) + 1;
+      }
+
+      const affectedDesigns = new Set();
+      const unrecoverable = [];
+      let updatedCount = 0;
+
+      for (const r of rows) {
+        const orig = (r.original_name || r.file_name || '').trim();
+        const stem = this.getVerbatimFilenameLabel(orig);
+        const curFmt = (r.format_label || '').trim();
+        const curUpper = curFmt.toUpperCase();
+        const isMulti = (countByDesign[r.design_id] || 0) >= 2;
+        const designCtx = { title: r.design_title, sku: r.design_sku };
+
+        if (!stem) {
+          if (isMulti && (!curFmt || curUpper === 'ZIP' || curUpper === 'RAR')) {
+            unrecoverable.push({ fileId: r.id, designId: r.design_id, title: r.design_title });
+          }
+          continue;
+        }
+
+        let shouldRepairLabel = false;
+        // Case A: multi-file row with empty or generic ZIP/RAR label
+        if (isMulti && (!curFmt || curUpper === 'ZIP' || curUpper === 'RAR')) {
+          shouldRepairLabel = true;
+        }
+        // Case B: legacy row where format_label literally still has file extension equal to original_name
+        else if (curFmt && orig && curFmt === orig && stem !== curFmt) {
+          shouldRepairLabel = true;
+        }
+        // Case C: previously normalized by dictionary (format_label matches canonical entry, differs from stem, AND stem contains that canonical keyword)
+        else if (curFmt && stem !== curFmt && canonicalMap.has(curUpper)) {
+          const normStem = this.normalizeFormatScanText(stem);
+          const normCur = this.normalizeFormatScanText(curFmt);
+          const dictGroupMatch = this.detectGroupFromFilename(orig, designCtx, dict);
+          const entry = canonicalMap.get(curUpper);
+          const normKw = this.normalizeFormatScanText(entry.keyword);
+          if (normStem.includes(normCur) || (normKw && normStem.includes(normKw) && dictGroupMatch)) {
+            shouldRepairLabel = true;
+          }
+        }
+
+        if (shouldRepairLabel) {
+          const grpMatch = this.detectGroupFromFilename(orig, designCtx, dict);
+          const newGrp = grpMatch ? grpMatch.format_group : (r.format_group || null);
+          await db.query(
+            'UPDATE design_files SET format_label = ?, label = ?, format_group = COALESCE(NULLIF(TRIM(format_group), \'\'), ?) WHERE id = ?',
+            [stem, stem, newGrp, r.id]
+          );
+          affectedDesigns.add(r.design_id);
+          updatedCount++;
+        }
+      }
+
+      for (const dId of affectedDesigns) {
+        await this.syncDesignFormats(dId);
+      }
+
+      return { updatedCount, affectedDesigns: Array.from(affectedDesigns), unrecoverable };
+    } catch (err) {
+      console.warn('[Design.repairNormalizedFormatLabels warning]:', err.message);
+      return { updatedCount: 0, affectedDesigns: [], unrecoverable: [] };
+    }
   }
 
   static async syncDesignFormats(designId) {

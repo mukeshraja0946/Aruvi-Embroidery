@@ -18,16 +18,16 @@
     .admin-grid-2col {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 1.4rem;
-      margin-bottom: 1.4rem;
+      gap: var(--space-lg);
+      margin-bottom: var(--space-lg);
       width: 100%;
       box-sizing: border-box;
     }
     .admin-grid-3col {
       display: grid;
       grid-template-columns: 1fr 1fr 1fr;
-      gap: 1.4rem;
-      margin-bottom: 1.4rem;
+      gap: var(--space-lg);
+      margin-bottom: var(--space-lg);
       width: 100%;
       box-sizing: border-box;
     }
@@ -35,8 +35,8 @@
       .admin-grid-2col,
       .admin-grid-3col {
         grid-template-columns: 1fr !important;
-        gap: 1rem !important;
-        margin-bottom: 1rem !important;
+        gap: var(--space-md) !important;
+        margin-bottom: var(--space-md) !important;
       }
     }
 
@@ -1293,10 +1293,10 @@
             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
               <div>
                 <label class="form-label-custom" style="display: block; font-size: 0.9rem; font-weight: 700; margin-bottom: 2px;">
-                  <i class="fa-solid fa-book" style="color: #5E35B1; margin-right: 4px;"></i> Format Keyword Dictionary (Auto-Label &amp; Group Rules)
+                  <i class="fa-solid fa-book" style="color: #5E35B1; margin-right: 4px;"></i> Format Keyword Dictionary (Auto-Group Clustering Rules)
                 </label>
                 <small style="display: block; font-size: 0.76rem; color: var(--admin-text-muted);">
-                  When an uploaded file has no Format/Type Label, the detector strips the design title &amp; SKU and matches the longest keyword below (case-insensitive) to auto-fill its Label and Group.
+                  When an uploaded file has no Group set, the detector strips the design title &amp; SKU and matches the longest keyword below (case-insensitive) to assign the Group heading (e.g. JEF, DST). The pill label itself uses the exact uploaded filename (extension stripped) unless edited manually.
                 </small>
               </div>
               <div style="display: flex; align-items: center; gap: 8px;">

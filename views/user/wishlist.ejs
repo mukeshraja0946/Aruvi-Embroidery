@@ -1,6 +1,6 @@
 <%- include('../partials/header') %>
 
-<div class="container section" style="padding-top: 1.8rem; padding-bottom: 3rem;">
+<div class="container section" style="padding-top: var(--space-md); padding-bottom: var(--space-xl);">
   <div class="section-header" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem;">
     <div>
       <h1 style="font-family: var(--font-heading, serif); font-size: 2rem; font-weight: 700; color: var(--text-dark, #231815); margin: 0 0 0.3rem 0;">My Saved Wishlist</h1>
@@ -29,7 +29,7 @@
   <!-- Authenticated User Server-Rendered Wishlist -->
   <% if (!isGuest) { %>
     <% if (!items || items.length === 0) { %>
-      <div id="authEmptyWishlist" style="text-align: center; padding: 4rem 2rem; background: var(--bg-soft, #FAF6F0); border-radius: 16px; border: 1px solid var(--border-light, #E8E0D5);">
+      <div id="authEmptyWishlist" style="text-align: center; padding: var(--space-xl) var(--space-md); background: var(--bg-soft, #FAF6F0); border-radius: 16px; border: 1px solid var(--border-light, #E8E0D5);">
         <i class="fa-regular fa-heart" style="font-size: 3.5rem; color: var(--primary, #900C3F); margin-bottom: 1rem;"></i>
         <h3 style="font-family: var(--font-heading, serif); font-size: 1.5rem; color: var(--text-dark, #231815); margin-bottom: 0.5rem;">Your wishlist is currently empty</h3>
         <p style="color: var(--text-muted, #8C7F79); font-size: 0.92rem; margin: 0 auto 1.5rem; max-width: 400px;">Click the heart icon on any design to save it here for later purchase.</p>
@@ -83,12 +83,12 @@
 
   <% } else { %>
     <!-- Guest User Client-Hydrated Wishlist -->
-    <div id="guestLoading" style="text-align: center; padding: 3rem 1rem; color: var(--text-muted, #8C7F79);">
+    <div id="guestLoading" style="text-align: center; padding: var(--space-lg) var(--space-md); color: var(--text-muted, #8C7F79);">
       <i class="fa-solid fa-spinner fa-spin" style="font-size: 2rem; color: var(--primary, #900C3F); margin-bottom: 0.8rem;"></i>
       <p>Loading your saved wishlist items...</p>
     </div>
 
-    <div id="guestEmptyWishlist" style="display: none; text-align: center; padding: 4rem 2rem; background: var(--bg-soft, #FAF6F0); border-radius: 16px; border: 1px solid var(--border-light, #E8E0D5);">
+    <div id="guestEmptyWishlist" style="display: none; text-align: center; padding: var(--space-xl) var(--space-md); background: var(--bg-soft, #FAF6F0); border-radius: 16px; border: 1px solid var(--border-light, #E8E0D5);">
       <i class="fa-regular fa-heart" style="font-size: 3.5rem; color: var(--primary, #900C3F); margin-bottom: 1rem;"></i>
       <h3 style="font-family: var(--font-heading, serif); font-size: 1.5rem; color: var(--text-dark, #231815); margin-bottom: 0.5rem;">Your wishlist is currently empty</h3>
       <p style="color: var(--text-muted, #8C7F79); font-size: 0.92rem; margin: 0 auto 1.5rem; max-width: 400px;">Click the heart icon on any design to save it here for later purchase.</p>

@@ -735,6 +735,7 @@ exports.postCreate = async (req, res, next) => {
 exports.getEditForm = async (req, res, next) => {
   try {
     const { id } = req.params;
+    await Design.repairNormalizedFormatLabels();
     const design = await Design.getById(id);
     const categories = await Category.getAll();
     const variants = await DesignVariant.getAllByDesignId(id);

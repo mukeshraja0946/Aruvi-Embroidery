@@ -647,7 +647,7 @@ class BulkImportService {
     if (detected && detected.format_label) {
       return {
         format_label: detected.format_label,
-        format_group: detected.format_group
+        format_group: detected.format_group || null
       };
     }
 
