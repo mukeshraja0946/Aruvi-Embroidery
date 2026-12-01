@@ -244,7 +244,17 @@ app.use(['/public', '/uploads', '/public/uploads'], (req, res, next) => {
   next();
 });
 
-// Serve preview images and public uploads from persistent storage (long cache for assets)
+// Serve preview images and public uploads from persistent storage (versioned branding assets get predictable cache headers)
+const brandCacheControl = (req, res, next) => {
+  if (req.query && req.query.v) {
+    res.set('Cache-Control', 'public, max-age=31536000, immutable');
+  } else {
+    res.set('Cache-Control', 'no-cache, must-revalidate');
+  }
+  next();
+};
+app.use(['/public/uploads/branding', '/uploads/branding', '/public/assets/brand', '/public/images/logo.jpg'], brandCacheControl);
+
 const staticCacheOptions = { maxAge: '7d', index: false };
 app.use('/public/uploads/previews', express.static(storage.getPreviewsDir(), staticCacheOptions));
 app.use('/uploads/previews', express.static(storage.getPreviewsDir(), staticCacheOptions));
@@ -590,6 +600,14 @@ async function initializeDatabaseAndSchema() {
     } else {
       app.locals.systemState = 'ready';
     }
+
+    try {
+      const Setting = require('./models/Setting');
+      const liveSettings = await Setting.getAll();
+      if (liveSettings && typeof liveSettings === 'object') {
+        app.locals.siteSettings = { ...app.locals.siteSettings, ...liveSettings };
+      }
+    } catch (_) {}
   } catch (migErr) {
     const { formatErrorMessage } = require('./services/migrationRunner');
     const cleanMsg = formatErrorMessage(migErr);

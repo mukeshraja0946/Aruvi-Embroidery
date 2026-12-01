@@ -109,8 +109,9 @@ const defaultFormatKeywordDictionary = [
   { keyword: 'XXX', label: 'XXX', group: 'XXX' }
 ];
 
-// In-Memory 60-Second Cache for Settings & Branding
+// In-Memory Settings & Branding Cache with Cross-Worker Version Validation
 let cachedSettings = null;
+let cachedVersionSig = '';
 let settingsCacheTimestamp = 0;
 const SETTINGS_CACHE_TTL_MS = 60000; // 60 seconds
 
@@ -119,7 +120,7 @@ const fallbackSettings = {
   shop_name: 'ARUVI EMBROIDERY STUDIO',
   tagline: 'Where Threads Tell Stories',
   logo_url: '/public/assets/brand/logo.png',
-  mobile_logo_url: '/public/assets/brand/logo.png',
+  mobile_logo_url: '',
   favicon_url: '/public/assets/brand/favicon.ico',
   hero_image: '/public/assets/brand/hero_embroidery.jpg',
   contact_email: process.env.CONTACT_EMAIL || 'aruviembroidery@gmail.com',
@@ -410,6 +411,7 @@ class Setting {
 
   static invalidateCache() {
     cachedSettings = null;
+    cachedVersionSig = '';
     settingsCacheTimestamp = 0;
   }
 
@@ -472,12 +474,26 @@ class Setting {
 
   static async getAll() {
     const now = Date.now();
-    if (cachedSettings && (now - settingsCacheTimestamp < SETTINGS_CACHE_TTL_MS)) {
-      return { ...cachedSettings };
-    }
+    let liveVersionSig = '';
+    let dbLoaded = false;
 
     try {
       if (db.isConnected()) {
+        // Lightweight version check ensures cross-worker coherence when Admin updates branding
+        if (cachedSettings && cachedVersionSig && (now - settingsCacheTimestamp < SETTINGS_CACHE_TTL_MS)) {
+          const verRows = await db.query(
+            'SELECT COALESCE(MAX(updated_at), "") AS max_upd, COUNT(*) AS cnt FROM settings',
+            [],
+            { timeout: 1500 }
+          );
+          if (Array.isArray(verRows) && verRows[0]) {
+            liveVersionSig = `${verRows[0].max_upd}|${verRows[0].cnt}`;
+            if (liveVersionSig === cachedVersionSig) {
+              return { ...cachedSettings };
+            }
+          }
+        }
+
         const rows = await db.query('SELECT setting_key, setting_value FROM settings', [], { timeout: 3000 });
         if (Array.isArray(rows) && rows.length > 0) {
           rows.forEach(r => {
@@ -485,19 +501,33 @@ class Setting {
               Setting.syncAliases(r.setting_key, r.setting_value);
             }
           });
+          dbLoaded = true;
+          if (!liveVersionSig) {
+            const verRows = await db.query(
+              'SELECT COALESCE(MAX(updated_at), "") AS max_upd, COUNT(*) AS cnt FROM settings',
+              [],
+              { timeout: 1500 }
+            ).catch(() => null);
+            if (Array.isArray(verRows) && verRows[0]) {
+              liveVersionSig = `${verRows[0].max_upd}|${verRows[0].cnt}`;
+            }
+          }
         }
       }
     } catch (err) {
       console.error('[Setting.getAll error]:', err.message);
       if (cachedSettings) {
-        return { ...cachedSettings }; // Return stale cache if DB is slow or offline
+        return { ...cachedSettings }; // Return last known good DB cache if DB is slow or offline
       }
     }
 
     const storage = require('../config/storage');
     const resolved = { ...fallbackSettings };
     resolved.logo_url = storage.resolveBrandAsset('logo', resolved.logo_url);
-    resolved.mobile_logo_url = storage.resolveBrandAsset('mobile_logo', resolved.mobile_logo_url);
+    const hasCustomMobileLogo = Boolean(resolved.mobile_logo_url && resolved.mobile_logo_url.trim() && resolved.mobile_logo_url.trim() !== '/public/assets/brand/logo.png');
+    resolved.mobile_logo_url = hasCustomMobileLogo
+      ? storage.resolveBrandAsset('mobile_logo', resolved.mobile_logo_url)
+      : resolved.logo_url;
     resolved.favicon_url = storage.resolveBrandAsset('favicon', resolved.favicon_url);
     resolved.hero_image = storage.resolveBrandAsset('hero_image', resolved.hero_image);
 
@@ -505,9 +535,12 @@ class Setting {
     resolved.razorpay_key_secret_masked = maskSecret(resolved.razorpay_key_secret);
     resolved.razorpay_webhook_secret_masked = maskSecret(resolved.razorpay_webhook_secret);
 
-    // Save to cache
-    cachedSettings = { ...resolved };
-    settingsCacheTimestamp = now;
+    // Only cache once real DB settings loaded so cold boot/DB timeout never locks fallback logo for 60s
+    if (dbLoaded) {
+      cachedSettings = { ...resolved };
+      cachedVersionSig = liveVersionSig || `loaded_${now}`;
+      settingsCacheTimestamp = now;
+    }
 
     return resolved;
   }

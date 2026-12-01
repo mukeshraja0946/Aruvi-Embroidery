@@ -339,30 +339,30 @@ exports.postSettings = async (req, res, next) => {
     if (b.remove_about_story_image === '1') updates.about_story_image = '';
     if (b.remove_contact_map_image === '1') updates.contact_map_image = '';
 
-    if (logo_url) updates.logo_url = logo_url;
-    if (mobile_logo_url) updates.mobile_logo_url = mobile_logo_url;
-    if (favicon_url) updates.favicon_url = favicon_url;
+    if (logo_url) updates.logo_url = String(logo_url).split('?')[0].trim();
+    if (mobile_logo_url) updates.mobile_logo_url = String(mobile_logo_url).split('?')[0].trim();
+    if (favicon_url) updates.favicon_url = String(favicon_url).split('?')[0].trim();
 
     const storage = require('../../config/storage');
 
     if (remove_logo === '1') updates.logo_url = '/public/assets/brand/logo.png';
-    if (remove_mobile_logo === '1') updates.mobile_logo_url = '/public/assets/brand/logo.png';
+    if (remove_mobile_logo === '1') updates.mobile_logo_url = '';
     if (remove_favicon === '1') updates.favicon_url = '/public/assets/brand/favicon.ico';
 
     if (req.files) {
       if (req.files.logo_image && req.files.logo_image[0]) {
         const file = req.files.logo_image[0];
-        const savedUrl = await storage.savePublicFile(file.path, file.originalname, file.mimetype);
+        const savedUrl = await storage.saveBrandingFile(file.path, file.originalname, file.mimetype);
         updates.logo_url = savedUrl;
       }
       if (req.files.mobile_logo_image && req.files.mobile_logo_image[0]) {
         const file = req.files.mobile_logo_image[0];
-        const savedUrl = await storage.savePublicFile(file.path, file.originalname, file.mimetype);
+        const savedUrl = await storage.saveBrandingFile(file.path, file.originalname, file.mimetype);
         updates.mobile_logo_url = savedUrl;
       }
       if (req.files.favicon_image && req.files.favicon_image[0]) {
         const file = req.files.favicon_image[0];
-        const savedUrl = await storage.savePublicFile(file.path, file.originalname, file.mimetype);
+        const savedUrl = await storage.saveBrandingFile(file.path, file.originalname, file.mimetype);
         updates.favicon_url = savedUrl;
       }
       if (req.files.about_story_image && req.files.about_story_image[0]) {

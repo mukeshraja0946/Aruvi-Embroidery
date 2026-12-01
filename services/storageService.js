@@ -31,6 +31,7 @@ const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 
 const projectRoot = path.resolve(__dirname, '..');
 const defaultUploadsDir = path.join(projectRoot, 'public', 'uploads');
+const brandVersionCache = new Map();
 
 const BRAND_DEFAULTS = {
   logo: '/public/assets/brand/logo.png',
@@ -917,7 +918,7 @@ class StorageService {
   resolveFilePath(filePath, returnTargetIfMissing = false) {
     if (!filePath || typeof filePath !== 'string') return null;
 
-    let clean = filePath.trim();
+    let clean = filePath.split('?')[0].split('#')[0].trim();
     try {
       clean = decodeURIComponent(clean);
     } catch (_) {}
@@ -1007,43 +1008,75 @@ class StorageService {
   }
 
   /**
+   * Computes a deterministic 8-char MD5 checksum query tag (?v=...) for a resolved local asset
+   * so browsers/CDNs/workers always fetch the exact current brand asset revision.
+   */
+  appendBrandChecksum(urlPath, absFilePath) {
+    if (!urlPath || typeof urlPath !== 'string') return urlPath;
+    if (urlPath.startsWith('http://') || urlPath.startsWith('https://')) return urlPath;
+    const baseUrl = urlPath.split('?')[0].split('#')[0];
+    try {
+      const targetAbs = absFilePath || this.resolveFilePath(baseUrl, false);
+      if (!targetAbs || !fs.existsSync(targetAbs)) return baseUrl;
+      const stat = fs.statSync(targetAbs);
+      const cacheKey = `${targetAbs}|${stat.mtimeMs}|${stat.size}`;
+      let hash = brandVersionCache.get(cacheKey);
+      if (!hash) {
+        const buf = fs.readFileSync(targetAbs);
+        hash = crypto.createHash('md5').update(buf).digest('hex').slice(0, 8);
+        if (brandVersionCache.size > 100) brandVersionCache.clear();
+        brandVersionCache.set(cacheKey, hash);
+      }
+      return `${baseUrl}?v=${hash}`;
+    } catch (_) {
+      return baseUrl;
+    }
+  }
+
+  /**
    * Safely resolves a Brand Asset (logo, favicon, hero_image, banner).
    * If the custom asset is missing on disk or invalid, returns the committed brand asset.
-   * NEVER SHOWS A BROKEN IMAGE.
+   * Always appends a deterministic ?v=<checksum> for local assets so browser/CDN cache is predictable.
    */
   resolveBrandAsset(type, candidateUrl) {
     const defaultAsset = BRAND_DEFAULTS[type] || '/public/assets/brand/logo.png';
 
     if (!candidateUrl || typeof candidateUrl !== 'string' || candidateUrl.trim() === '') {
-      return defaultAsset;
+      return this.appendBrandChecksum(defaultAsset);
     }
 
-    const clean = candidateUrl.trim();
+    const rawTrimmed = candidateUrl.trim();
+    if (rawTrimmed.startsWith('http://') || rawTrimmed.startsWith('https://')) {
+      return rawTrimmed;
+    }
 
-    if (clean.startsWith('http://') || clean.startsWith('https://')) {
-      return clean;
+    const clean = rawTrimmed.split('?')[0].split('#')[0].trim();
+    if (!clean) {
+      return this.appendBrandChecksum(defaultAsset);
     }
 
     // Check if candidate file actually exists on disk
-    if (this.fileExists(clean)) {
-      return clean.startsWith('/') ? clean : '/' + clean;
+    const directResolved = this.resolveFilePath(clean, false);
+    if (directResolved && fs.existsSync(directResolved)) {
+      const normalizedUrl = clean.startsWith('/') ? clean : '/' + clean;
+      return this.appendBrandChecksum(normalizedUrl, directResolved);
     }
 
     // Check branding subfolder in persistent storage
     const baseName = path.basename(clean);
     const inBranding = path.join(this.getBrandingDir(), baseName);
     if (fs.existsSync(inBranding)) {
-      return `/public/uploads/branding/${baseName}`;
+      return this.appendBrandChecksum(`/public/uploads/branding/${baseName}`, inBranding);
     }
 
     const inPreviews = path.join(this.getPreviewsDir(), baseName);
     if (fs.existsSync(inPreviews)) {
-      return `/public/uploads/previews/${baseName}`;
+      return this.appendBrandChecksum(`/public/uploads/previews/${baseName}`, inPreviews);
     }
 
     // Candidate file is missing on disk; record notice and fall back safely to committed brand asset
     this._missingBrandAssets.add(`${type}: ${candidateUrl}`);
-    return defaultAsset;
+    return this.appendBrandChecksum(defaultAsset);
   }
 
   /**

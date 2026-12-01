@@ -9,8 +9,9 @@
   <meta name="theme-color" id="metaThemeColor" content="#FFFDF9">
   <meta name="color-scheme" content="light">
 
+  <% const canonicalDefaultLogo = '/public/assets/brand/logo.png'; %>
   <!-- Favicon -->
-  <link rel="icon" type="image/jpeg" href="<%= (typeof siteSettings !== 'undefined' && siteSettings.favicon_url) ? siteSettings.favicon_url : '/public/images/logo.jpg' %>">
+  <link rel="icon" type="image/jpeg" href="<%= (typeof siteSettings !== 'undefined' && siteSettings.favicon_url) ? siteSettings.favicon_url : canonicalDefaultLogo %>">
 
   <!-- Google Fonts: Playfair Display & Poppins & Caveat Script -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -65,16 +66,18 @@
   <header class="site-header">
     <div class="container">
       <nav class="navbar">
-        <!-- Mobile Menu Hamburger Button -->
-        <button class="mobile-menu-toggle" id="mobileMenuBtn" aria-label="Open Navigation Menu">
-          <i class="fa-solid fa-bars"></i>
-        </button>
+        <div class="navbar-brand-group">
+          <!-- Mobile Menu Hamburger Button -->
+          <button class="mobile-menu-toggle" id="mobileMenuBtn" aria-label="Open Navigation Menu">
+            <i class="fa-solid fa-bars"></i>
+          </button>
 
-        <!-- Logo (with Dark mode fallback support) -->
-        <a href="/" class="brand-logo" aria-label="ARUVI EMBROIDERY Home">
-          <% const headerLogo = (typeof siteSettings !== 'undefined' && siteSettings.logo_url) ? siteSettings.logo_url : '/public/images/logo.jpg'; %>
-          <img src="<%= headerLogo %>" alt="ARUVI EMBROIDERY" onerror="this.onerror=null;this.src='/public/images/logo.jpg';" class="header-logo-img">
-        </a>
+          <!-- Logo (Single Source of Truth with deterministic checksum versioning) -->
+          <a href="/" class="brand-logo" aria-label="ARUVI EMBROIDERY Home">
+            <% const headerLogo = (typeof siteSettings !== 'undefined' && siteSettings.logo_url) ? siteSettings.logo_url : canonicalDefaultLogo; %>
+            <img src="<%= headerLogo %>" alt="ARUVI EMBROIDERY" onerror="this.onerror=null;if(this.dataset.fb!=='1'){this.dataset.fb='1';this.src='<%= canonicalDefaultLogo %>';}" class="header-logo-img">
+          </a>
+        </div>
 
         <!-- Navigation Links -->
         <ul class="nav-links">
@@ -137,7 +140,7 @@
     <div class="mobile-drawer-top-fixed">
       <div class="mobile-drawer-header">
         <div class="drawer-logo">
-          <img src="<%= headerLogo %>" alt="ARUVI EMBROIDERY" onerror="this.onerror=null;this.src='/public/images/logo.jpg';">
+          <img src="<%= headerLogo %>" alt="ARUVI EMBROIDERY" onerror="this.onerror=null;if(this.dataset.fb!=='1'){this.dataset.fb='1';this.src='<%= canonicalDefaultLogo %>';}">
         </div>
         <button class="mobile-drawer-close" id="closeMobileMenu" aria-label="Close Menu">
           <i class="fa-solid fa-xmark"></i>
@@ -164,12 +167,10 @@
           <a href="/designs" class="drawer-nav-row <%= _currentPath.startsWith('/designs') || _currentPath.startsWith('/shop') ? 'active' : '' %>">
             <span class="drawer-nav-icon"><i class="fa-solid fa-shapes"></i></span>
             <span class="drawer-nav-label">Designs</span>
-            <i class="fa-solid fa-chevron-right drawer-chevron"></i>
           </a>
           <a href="/categories" class="drawer-nav-row <%= _currentPath.startsWith('/categor') ? 'active' : '' %>">
             <span class="drawer-nav-icon"><i class="fa-solid fa-layer-group"></i></span>
             <span class="drawer-nav-label">Categories</span>
-            <i class="fa-solid fa-chevron-right drawer-chevron"></i>
           </a>
           <a href="/custom-order" class="drawer-nav-row <%= _currentPath === '/custom-order' ? 'active' : '' %>">
             <span class="drawer-nav-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></span>

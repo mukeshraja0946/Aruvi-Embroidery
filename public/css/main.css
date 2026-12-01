@@ -267,10 +267,18 @@ textarea.form-control {
   gap: 1.5rem;
 }
 
+.navbar-brand-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
 .brand-logo {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .brand-logo img {
@@ -3688,38 +3696,115 @@ textarea.form-control {
   cursor: pointer;
 }
 
-/* How It Works List */
-.how-it-works-list {
+/* ============================================================
+   HOW IT WORKS NUMBERED TIMELINE & STEP CARDS (Custom Order)
+   ============================================================ */
+.how-it-works-list,
+.custom-steps-timeline {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 1.2rem;
+  align-items: stretch;
+  gap: 14px;
+}
+
+.how-it-works-list::before,
+.custom-steps-timeline::before {
+  content: '';
+  position: absolute;
+  left: 13px;
+  top: 26px;
+  bottom: 26px;
+  width: 2px;
+  background: linear-gradient(180deg, rgba(187, 69, 88, 0.35), rgba(187, 69, 88, 0.16));
+  z-index: 0;
 }
 
 .how-step-item {
+  position: relative;
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: stretch;
+  gap: 14px;
+  z-index: 1;
+}
+
+.how-step-num,
+.step-timeline-num {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  border-radius: 50%;
+  background: #BB4558;
+  color: #FFFFFF;
+  font-family: var(--font-body, 'Poppins', sans-serif);
+  font-size: 0.8rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  flex-shrink: 0;
+  box-shadow: 0 3px 10px rgba(187, 69, 88, 0.28);
+  z-index: 2;
+}
+
+.how-step-card,
+.custom-step-card {
+  flex: 1;
+  min-width: 0;
+  background: #FFFFFF;
+  border-radius: 16px;
+  padding: 20px 22px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border: 1px solid rgba(187, 69, 88, 0.12);
+  box-shadow: 0 4px 16px rgba(44, 24, 26, 0.06);
+  box-sizing: border-box;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.how-step-card:hover,
+.custom-step-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px rgba(44, 24, 26, 0.09);
 }
 
 .how-icon-box {
-  width: 36px;
-  height: 36px;
+  width: 56px;
+  height: 56px;
+  min-width: 56px;
   border-radius: 50%;
-  background: #F6F1EA;
-  color: var(--primary);
+  background: #F8E8E2;
+  color: #BB4558;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.9rem;
+  font-size: 24px;
   flex-shrink: 0;
 }
 
+.how-step-content,
+.custom-step-card .step-text {
+  min-width: 0;
+  flex: 1;
+}
+
 .how-step-item h4 {
-  font-family: var(--font-body);
+  font-family: var(--font-heading, 'Playfair Display', Georgia, serif);
   font-weight: 700;
-  font-size: 0.88rem;
-  color: var(--text-dark);
-  margin-bottom: 2px;
+  font-size: 1.02rem;
+  color: var(--text-dark, #2C1E1A);
+  margin: 0 0 4px 0;
+  line-height: 1.25;
+}
+
+.how-step-item p {
+  font-family: var(--font-body, 'Poppins', sans-serif);
+  font-size: 0.84rem;
+  color: var(--text-muted, #7D6B63);
+  margin: 0;
+  line-height: 1.45;
 }
 
 
@@ -4112,40 +4197,50 @@ textarea.form-control {
   line-height: 1.5;
 }
 .custom-card-right {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 0.8rem;
+  align-items: stretch;
+  gap: 14px;
 }
-.step-item {
-  background: #FFFFFF;
-  border-radius: 12px;
-  padding: 0.85rem 1.2rem;
+.custom-card-right .step-item {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 1rem;
-  border: 1px solid #EAE3D9;
+  align-items: stretch;
+  gap: 14px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  border-radius: 0;
+  z-index: 1;
 }
 .step-icon {
-  width: 36px;
-  height: 36px;
+  width: 56px;
+  height: 56px;
+  min-width: 56px;
   border-radius: 50%;
-  background: #F8F3ED;
-  color: var(--primary);
+  background: #F8E8E2;
+  color: #BB4558;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.9rem;
+  font-size: 24px;
   flex-shrink: 0;
 }
 .step-text h5 {
-  font-family: var(--font-body);
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: var(--text-dark);
+  font-family: var(--font-heading, 'Playfair Display', Georgia, serif);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-dark, #2C1E1A);
+  margin: 0 0 3px 0;
+  line-height: 1.25;
 }
 .step-text span {
-  font-size: 0.76rem;
-  color: var(--text-muted);
+  display: block;
+  font-family: var(--font-body, 'Poppins', sans-serif);
+  font-size: 0.84rem;
+  color: var(--text-muted, #7D6B63);
+  line-height: 1.4;
 }
 
 /* Why Choose Us Grid */
@@ -4591,9 +4686,7 @@ body:has(.mobile-nav-drawer.open) .header-badge {
 }
 
 .drawer-chevron {
-  margin-left: auto !important;
-  font-size: 0.75rem !important;
-  color: var(--text-muted, #8C7F79) !important;
+  display: none !important;
 }
 
 .drawer-nav-pill {
@@ -5301,21 +5394,29 @@ body:has(.mobile-nav-drawer.open) .header-badge {
     width: 100% !important;
     max-width: 100% !important;
     min-width: 0 !important;
-    gap: 10px !important;
+    gap: 8px !important;
     flex-wrap: nowrap !important;
     box-sizing: border-box !important;
     padding: 0 !important;
+  }
+
+  .navbar-brand-group {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    flex-shrink: 1 !important;
+    min-width: 0 !important;
   }
 
   .mobile-menu-toggle {
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
-    width: 34px !important;
+    width: 26px !important;
     height: 34px !important;
-    min-width: 34px !important;
+    min-width: 26px !important;
     min-height: 34px !important;
-    max-width: 34px !important;
+    max-width: 26px !important;
     max-height: 34px !important;
     padding: 0 !important;
     margin: 0 !important;
@@ -5705,18 +5806,42 @@ body:has(.mobile-nav-drawer.open) .header-badge {
     width: 100% !important;
     display: flex !important;
     flex-direction: column !important;
-    gap: 8px !important;
-    margin-top: 0.2rem !important;
+    align-items: stretch !important;
+    gap: 14px !important;
+    margin-top: 0.4rem !important;
   }
 
   .custom-card-right .step-item {
-    padding: 0.65rem 0.85rem !important;
-    border-radius: 10px !important;
-    gap: 10px !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    gap: 12px !important;
     width: 100% !important;
     box-sizing: border-box !important;
+    background: transparent !important;
+    border: none !important;
+    height: auto !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+  }
+
+  .custom-card-right .custom-step-card,
+  .how-it-works-list .how-step-card {
+    padding: 18px 18px !important;
+    border-radius: 16px !important;
+    gap: 14px !important;
     background: #FFFFFF !important;
-    border: 1px solid #EAE3D9 !important;
+    border: 1px solid rgba(187, 69, 88, 0.14) !important;
+    box-shadow: 0 4px 14px rgba(44, 24, 26, 0.06) !important;
+  }
+
+  .custom-card-right .step-icon,
+  .how-it-works-list .how-icon-box {
+    width: 56px !important;
+    height: 56px !important;
+    min-width: 56px !important;
+    font-size: 24px !important;
+    background: #F8E8E2 !important;
+    color: #BB4558 !important;
   }
 
   /* Section Headings on Mobile - Compact Spacing */
@@ -7629,9 +7754,9 @@ body:has(.mobile-nav-drawer.open) .header-badge {
   }
 
   .mobile-menu-toggle {
-    min-width: 34px !important;
+    min-width: 26px !important;
     min-height: 34px !important;
-    width: 34px !important;
+    width: 26px !important;
     height: 34px !important;
     font-size: 20px !important;
   }
@@ -7707,7 +7832,7 @@ body:has(.mobile-nav-drawer.open) .header-badge {
     box-sizing: border-box !important;
   }
 
-  .step-item {
+  .checkout-steps-bar .step-item {
     flex: 1 1 0 !important;
     min-width: 0 !important;
     height: 40px !important;
