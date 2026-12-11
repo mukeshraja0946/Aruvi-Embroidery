@@ -37,23 +37,25 @@
     <!-- Left Main Checkout Form -->
     <div class="checkout-form-container">
       <!-- 2-Step Indicator Bar matching Design Specs -->
-      <div class="checkout-steps-bar">
-        <div class="step-item active">
-          <div class="step-num">1</div>
-          <div class="step-info">
-            <strong>Shipping & Payment</strong>
-            <span>Enter details & pay</span>
+      <nav class="checkout-steps-nav" aria-label="Checkout progress">
+        <div class="checkout-steps-bar">
+          <div class="step-item active" aria-current="step">
+            <div class="step-num">1</div>
+            <div class="step-info">
+              <strong>Shipping &amp; Payment</strong>
+              <span>Enter details & pay</span>
+            </div>
+          </div>
+          <i class="fa-solid fa-chevron-right step-chevron" aria-hidden="true"></i>
+          <div class="step-item">
+            <div class="step-num">2</div>
+            <div class="step-info">
+              <strong>Order Confirmation</strong>
+              <span>Instant design download</span>
+            </div>
           </div>
         </div>
-        <i class="fa-solid fa-chevron-right step-chevron" aria-hidden="true"></i>
-        <div class="step-item">
-          <div class="step-num">2</div>
-          <div class="step-info">
-            <strong>Order Confirmation</strong>
-            <span>Instant design download</span>
-          </div>
-        </div>
-      </div>
+      </nav>
 
       <form id="checkoutForm" action="/checkout" method="POST">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -90,8 +92,8 @@
             </div>
 
             <div class="form-group-field span-2">
-              <label>Studio / Address (Optional)</label>
-              <textarea name="address" rows="2" placeholder="Add your address if you want it on the invoice" maxlength="500" style="width: 100%; border: 1px solid var(--border-light); border-radius: 8px; padding: 0.6rem 0.8rem; font-family: inherit; font-size: 0.9rem;"><%= currentUser ? (currentUser.address || '') : '' %></textarea>
+              <label for="checkout_address">Studio / Address <span class="label-optional">(Optional)</span></label>
+              <textarea id="checkout_address" name="address" rows="2" placeholder="Add your address if you want it on the invoice" maxlength="500"><%= currentUser ? (currentUser.address || '') : '' %></textarea>
             </div>
           </div>
         </div>
@@ -103,7 +105,7 @@
           <div class="section-box-header">
             <div class="section-icon-badge"><i class="fa-regular fa-pen-to-square"></i></div>
             <div>
-              <h3>Order Notes (Optional)</h3>
+              <h3>Order Notes <span class="label-optional" style="font-weight: 400; font-size: 0.85em; color: var(--text-muted);">(Optional)</span></h3>
             </div>
           </div>
 

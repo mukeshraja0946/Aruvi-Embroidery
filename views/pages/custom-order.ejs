@@ -85,34 +85,36 @@
   <div class="checkout-main-grid">
     <!-- Left Main Custom Order Form Container -->
     <div class="checkout-form-container">
-      <!-- 3-Step Progress Indicator Bar matching Reference -->
-      <div class="checkout-steps-bar">
-        <div class="step-item active">
-          <div class="step-num">1</div>
-          <div class="step-info">
-            <strong>Contact Info</strong>
-            <span>Your details</span>
-          </div>
-        </div>
-        <i class="fa-solid fa-chevron-right step-chevron"></i>
-        
-        <div class="step-item active">
-          <div class="step-num">2</div>
-          <div class="step-info">
-            <strong>Design Specs</strong>
-            <span>Artwork & size</span>
-          </div>
-        </div>
-        <i class="fa-solid fa-chevron-right step-chevron"></i>
+      <!-- 3-Step Progress Indicator Bar -->
+      <nav class="checkout-steps-nav" aria-label="Custom order progress">
+        <div class="checkout-steps-bar" id="coStepsBar">
+          <button type="button" class="step-item completed" data-step="1" data-target="co-section-1" data-focus="co_name">
+            <div class="step-num">1</div>
+            <div class="step-info">
+              <strong>Contact Info</strong>
+              <span>Your details</span>
+            </div>
+          </button>
+          <i class="fa-solid fa-chevron-right step-chevron" aria-hidden="true"></i>
 
-        <div class="step-item">
-          <div class="step-num">3</div>
-          <div class="step-info">
-            <strong>Quote & Delivery</strong>
-            <span>Get files in 24h</span>
-          </div>
+          <button type="button" class="step-item active" data-step="2" data-target="co-section-2" data-focus="co_title" aria-current="step">
+            <div class="step-num">2</div>
+            <div class="step-info">
+              <strong>Design Specs</strong>
+              <span>Artwork & size</span>
+            </div>
+          </button>
+          <i class="fa-solid fa-chevron-right step-chevron" aria-hidden="true"></i>
+
+          <button type="button" class="step-item" data-step="3" data-target="co-section-3" data-focus="co_size">
+            <div class="step-num">3</div>
+            <div class="step-info">
+              <strong>Quote &amp; Delivery</strong>
+              <span>Get files in 24h</span>
+            </div>
+          </button>
         </div>
-      </div>
+      </nav>
 
       <!-- Request Form Box -->
       <div class="checkout-section-box">
@@ -127,12 +129,12 @@
           </div>
 
           <!-- Section 1: Customer Information -->
-          <div style="margin-bottom: 1.8rem; border-bottom: 1px solid var(--border-light); padding-bottom: 1.4rem;">
+          <div id="co-section-1" class="co-form-section" style="margin-bottom: 1.8rem; border-bottom: 1px solid var(--border-light); padding-bottom: 1.4rem;">
             <h3 style="font-size: 1.1rem; color: var(--text-dark); margin-bottom: 1rem; display: flex; align-items: center; gap: 8px;">
               <i class="fa-regular fa-user" style="color: var(--primary);"></i> 1. Your Contact Details
             </h3>
 
-            <div class="form-grid-2" style="margin-bottom: 1rem;">
+            <div class="form-grid-2" style="margin-bottom: 18px;">
               <!-- Full Name -->
               <div class="form-group-field">
                 <label for="co_name">Full Name <span class="req">*</span></label>
@@ -164,13 +166,13 @@
           </div>
 
           <!-- Section 2: Design Specifications -->
-          <div style="margin-bottom: 1.8rem; border-bottom: 1px solid var(--border-light); padding-bottom: 1.4rem;">
+          <div id="co-section-2" class="co-form-section" style="margin-bottom: 1.8rem; border-bottom: 1px solid var(--border-light); padding-bottom: 1.4rem;">
             <h3 style="font-size: 1.1rem; color: var(--text-dark); margin-bottom: 1rem; display: flex; align-items: center; gap: 8px;">
               <i class="fa-solid fa-pen-nib" style="color: var(--primary);"></i> 2. Design Specifications
             </h3>
 
             <!-- Design Title -->
-            <div class="form-group-field" style="margin-bottom: 1.2rem;">
+            <div class="form-group-field" style="margin-bottom: 18px;">
               <label for="co_title">Design Title / Name <span class="req">*</span></label>
               <input type="text" id="co_title" name="design_title" value="<%= defaultTitle %>" placeholder="e.g., Bridal Peacock Blouse Back Neck, Boutique Logo..." required class="<%= _fe.design_title ? 'is-invalid' : '' %>">
               <% if (_fe.design_title) { %>
@@ -179,7 +181,7 @@
             </div>
 
             <!-- Design Category & Purpose -->
-            <div class="form-grid-2" style="margin-bottom: 1.2rem;">
+            <div class="form-grid-2" style="margin-bottom: 18px;">
               <div class="form-group-field">
                 <label for="co_category">Category / Design Type</label>
                 <select id="co_category" name="category_id">
@@ -226,30 +228,35 @@
           </div>
 
           <!-- Section 3: Technical Details & Reference Artwork -->
-          <div style="margin-bottom: 1.8rem;">
+          <div id="co-section-3" class="co-form-section" style="margin-bottom: 1.8rem;">
             <h3 style="font-size: 1.1rem; color: var(--text-dark); margin-bottom: 1rem; display: flex; align-items: center; gap: 8px;">
               <i class="fa-solid fa-sliders" style="color: var(--primary);"></i> 3. Machine Files & Reference Image
             </h3>
 
-            <div class="form-grid-2" style="margin-bottom: 1.2rem;">
+            <div class="form-grid-2" style="margin-bottom: 18px;">
               <!-- Preferred Hoop / Size -->
               <div class="form-group-field">
-                <label for="co_size">Preferred Size / Hoop (Optional)</label>
+                <label for="co_size">Preferred Size / Hoop <span class="label-optional">(Optional)</span></label>
                 <input type="text" id="co_size" name="size_hoop" value="<%= defaultSize %>" placeholder="e.g., 200mm x 280mm or 8x12 inch hoop">
               </div>
 
               <!-- Target Budget -->
               <div class="form-group-field">
-                <label for="co_budget">Target Budget (INR ₹) (Optional)</label>
-                <input type="number" id="co_budget" name="budget" value="<%= defaultBudget %>" placeholder="e.g., 500" min="0" step="50">
+                <label for="co_budget">Target Budget (INR ₹) <span class="label-optional">(Optional)</span></label>
+                <div class="input-with-prefix">
+                  <span class="input-prefix" aria-hidden="true">₹</span>
+                  <input type="number" id="co_budget" name="budget" value="<%= defaultBudget %>" placeholder="e.g., 500" min="0" step="50">
+                </div>
               </div>
             </div>
 
             <!-- Target Deadline & Formats -->
-            <div class="form-grid-2" style="margin-bottom: 1.2rem;">
+            <div class="form-grid-2" style="margin-bottom: 18px;">
               <div class="form-group-field">
-                <label for="co_deadline">Needed By / Deadline (Optional)</label>
-                <input type="date" id="co_deadline" name="deadline" value="<%= defaultDeadline %>">
+                <label for="co_deadline">Needed By / Deadline <span class="label-optional">(Optional)</span></label>
+                <div class="date-input-wrap">
+                  <input type="date" id="co_deadline" name="deadline" value="<%= defaultDeadline %>">
+                </div>
               </div>
 
               <div class="form-group-field">
@@ -265,8 +272,8 @@
             </div>
 
             <!-- Reference Image Dropzone -->
-            <div class="form-group-field" style="margin-bottom: 1.2rem;">
-              <label>Reference Image / Sketch / Photo (Optional)</label>
+            <div class="form-group-field" style="margin-bottom: 18px;">
+              <label>Reference Image / Sketch / Photo <span class="label-optional">(Optional)</span></label>
               <div class="dropzone-upload-box" id="dropzoneBox" style="cursor: pointer; border: 2px dashed var(--border-light); border-radius: 12px; padding: 1.5rem; text-align: center; background: #FAF6F0; transition: all 0.2s ease;">
                 <i class="fa-solid fa-cloud-arrow-up" style="font-size: 2rem; color: var(--primary); margin-bottom: 8px;"></i>
                 <p style="margin: 0 0 4px; font-weight: 600; font-size: 0.95rem; color: var(--text-dark);" id="dropzoneText">Click to upload or drag & drop reference image</p>
@@ -402,17 +409,69 @@
   @media (max-width: 600px) {
     .form-grid-2 {
       grid-template-columns: 1fr !important;
-      gap: 1rem !important;
+      gap: 16px !important;
     }
     .custom-order-page-container {
       padding-left: var(--space-md, 16px);
       padding-right: var(--space-md, 16px);
     }
-    .checkout-steps-bar {
-      display: none;
-    }
   }
 </style>
+
+<script>
+  (function() {
+    const stepsBar = document.getElementById('coStepsBar');
+    if (stepsBar) {
+      const stepBtns = Array.from(stepsBar.querySelectorAll('.step-item[data-step]'));
+      const setActiveStep = function(activeNum) {
+        stepBtns.forEach(function(btn) {
+          const num = parseInt(btn.getAttribute('data-step'), 10);
+          btn.classList.remove('active', 'completed');
+          btn.removeAttribute('aria-current');
+          if (num < activeNum) {
+            btn.classList.add('completed');
+          } else if (num === activeNum) {
+            btn.classList.add('active');
+            btn.setAttribute('aria-current', 'step');
+          }
+        });
+      };
+
+      stepBtns.forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          const stepNum = parseInt(btn.getAttribute('data-step'), 10);
+          const targetId = btn.getAttribute('data-target');
+          const focusId = btn.getAttribute('data-focus');
+          setActiveStep(stepNum);
+          const sectionEl = targetId ? document.getElementById(targetId) : null;
+          if (sectionEl) {
+            sectionEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+          const focusEl = focusId ? document.getElementById(focusId) : null;
+          if (focusEl) {
+            setTimeout(function() {
+              try { focusEl.focus({ preventScroll: true }); } catch (_) {}
+            }, 250);
+          }
+        });
+      });
+
+      const sectionStepMap = [
+        { id: 'co-section-1', step: 1 },
+        { id: 'co-section-2', step: 2 },
+        { id: 'co-section-3', step: 3 }
+      ];
+      sectionStepMap.forEach(function(entry) {
+        const sec = document.getElementById(entry.id);
+        if (sec) {
+          sec.addEventListener('focusin', function() {
+            setActiveStep(entry.step);
+          });
+        }
+      });
+    }
+  })();
+</script>
 
 <script>
   (function() {
