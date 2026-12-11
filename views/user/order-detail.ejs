@@ -80,7 +80,7 @@
           <% if (order.items && order.items.length > 0) { %>
             <% order.items.forEach(item => { %>
               <%
-                const cleanTitle = item.variant_name ? `${item.title} - ${item.variant_name}` : (item.title || item.slug || ('AED ' + (item.design_id || item.id)));
+                const cleanTitle = item.display_title || (item.variant_name ? `${item.title} (${item.variant_name})` : (item.title || item.slug || ('AED ' + (item.design_id || item.id))));
                 const specText = item.hoop_size || item.dimensions || '';
                 const unitPrice = item.price_at_purchase !== undefined ? Number(item.price_at_purchase).toFixed(2) : (item.effective_price || item.price);
               %>
@@ -126,7 +126,7 @@
                             <%
                               const fname = f.original_name || f.file_name || 'File';
                               const ext = (f.file_format || fname.split('.').pop() || 'FILE').toUpperCase();
-                              const displayLabel = f.label || fname;
+                              const displayLabel = f.display_label || f.format_label || f.label || fname;
                               const sz = f.file_size ? (f.file_size > 1048576 ? (f.file_size / 1048576).toFixed(1) + ' MB' : Math.round(f.file_size / 1024) + ' KB') : '';
                             %>
                             <div style="display: flex; align-items: center; justify-content: space-between; background: #FAF6F0; border: 1px solid #EFE7DD; border-radius: 6px; padding: 4px 8px; font-size: 0.78rem; gap: 6px;">
@@ -157,7 +157,7 @@
       <% if (order.items && order.items.length > 0) { %>
         <% order.items.forEach(item => { %>
           <%
-            const cleanTitle = item.title || item.slug || ('AED ' + (item.design_id || item.id));
+            const cleanTitle = item.display_title || (item.variant_name ? `${item.title} (${item.variant_name})` : (item.title || item.slug || ('AED ' + (item.design_id || item.id))));
             const specText = item.hoop_size || item.dimensions || '';
             const unitPrice = item.price_at_purchase !== undefined ? Number(item.price_at_purchase).toFixed(2) : (item.effective_price || item.price);
           %>
@@ -203,7 +203,7 @@
                       <%
                         const fname = f.original_name || f.file_name || 'File';
                         const ext = (f.file_format || fname.split('.').pop() || 'FILE').toUpperCase();
-                        const displayLabel = f.label || fname;
+                        const displayLabel = f.display_label || f.format_label || f.label || fname;
                         const sz = f.file_size ? (f.file_size > 1048576 ? (f.file_size / 1048576).toFixed(1) + ' MB' : Math.round(f.file_size / 1024) + ' KB') : '';
                       %>
                       <div style="display: flex; align-items: center; justify-content: space-between; background: #FAF6F0; border: 1px solid #EFE7DD; border-radius: 8px; padding: 6px 10px; font-size: 0.8rem;">

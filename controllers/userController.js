@@ -83,7 +83,8 @@ exports.getDashboard = async (req, res, next) => {
           );
           if (fRows && fRows.length > 0) {
             const f = fRows[0];
-            const fmtLabel = (f.format_label || f.label || f.file_format || '').trim();
+            const fmtLabel = (Design.getFileDisplayLabel(f) || f.format_label || f.label || f.file_format || '').trim();
+            f.display_label = fmtLabel;
             item.download_files = [f];
             item.format_label = fmtLabel;
             item.formats = fmtLabel || item.formats;
@@ -249,9 +250,11 @@ exports.getOrderDetail = async (req, res, next) => {
           );
           if (fRows && fRows.length > 0) {
             const f = fRows[0];
-            const fmtLabel = (f.format_label || f.label || f.file_format || '').trim();
+            const fmtLabel = (Design.getFileDisplayLabel(f) || f.format_label || f.label || f.file_format || '').trim();
+            f.display_label = fmtLabel;
             item.download_files = [f];
             item.format_label = fmtLabel;
+            item.formats = fmtLabel || item.formats;
             item.display_title = fmtLabel ? `${item.title} (${fmtLabel})` : item.title;
           } else {
             item.download_files = [];
@@ -554,18 +557,47 @@ exports.downloadDesignAllZip = async (req, res, next) => {
     }
 
     // Check if a specific format file or variant was requested or purchased by this user
-    let targetFileId = (req.query.file_id || req.query.selected_file_id) ? parseInt(req.query.file_id || req.query.selected_file_id, 10) : null;
-    if (!targetFileId && auth.userId && !auth.isAdmin) {
-      const purchasedFileRows = await db.query(
-        `SELECT oi.selected_file_id
-         FROM orders o
-         JOIN order_items oi ON o.id = oi.order_id
-         WHERE o.user_id = ? AND oi.design_id = ? AND oi.selected_file_id IS NOT NULL AND (o.status = 'completed' OR LOWER(o.status) = 'paid')
-         ORDER BY o.id DESC LIMIT 1`,
-        [auth.userId, targetDesignId]
-      );
-      if (purchasedFileRows && purchasedFileRows[0] && purchasedFileRows[0].selected_file_id) {
-        targetFileId = purchasedFileRows[0].selected_file_id;
+    const rawRequestedFileId = req.query.file_id || req.query.selected_file_id;
+    let targetFileId = rawRequestedFileId ? parseInt(rawRequestedFileId, 10) : null;
+    const rawRequestedVariantId = req.query.variant_id;
+    let targetVariantId = rawRequestedVariantId ? parseInt(rawRequestedVariantId, 10) : null;
+
+    if (!auth.isAdmin && targetFileId) {
+      const ownsFile = await Order.hasUserPurchasedFile(auth.userId, targetDesignId, targetFileId);
+      if (!ownsFile) {
+        const msg = 'You have not purchased this file format.';
+        if (isApi) return res.status(403).json({ success: false, message: msg });
+        req.flash('error', msg);
+        return res.redirect('/user/dashboard');
+      }
+    }
+
+    if (!auth.isAdmin && targetVariantId) {
+      const ownsVariant = await Order.hasUserPurchasedFile(auth.userId, targetDesignId, targetVariantId);
+      if (!ownsVariant) {
+        const msg = 'You have not purchased this file variant.';
+        if (isApi) return res.status(403).json({ success: false, message: msg });
+        req.flash('error', msg);
+        return res.redirect('/user/dashboard');
+      }
+    }
+
+    const wholeDesignPurchased = auth.isAdmin
+      ? true
+      : await Order.hasUserPurchasedWholeDesign(auth.userId, targetDesignId);
+
+    let restrictedPurchasedFileIds = null;
+    if (!targetFileId && !targetVariantId && !wholeDesignPurchased) {
+      const purchasedFileIds = await Order.getPurchasedFileIdsByUser(auth.userId, targetDesignId);
+      if (purchasedFileIds.length === 1) {
+        targetFileId = purchasedFileIds[0];
+      } else if (purchasedFileIds.length > 1) {
+        restrictedPurchasedFileIds = purchasedFileIds;
+      } else {
+        const msg = 'You have not purchased any files for this design.';
+        if (isApi) return res.status(403).json({ success: false, message: msg });
+        req.flash('error', msg);
+        return res.redirect('/user/dashboard');
       }
     }
 
@@ -640,24 +672,13 @@ exports.downloadDesignAllZip = async (req, res, next) => {
           return stream.pipe(res);
         }
       }
+      const msg = 'Purchased file is currently unavailable on server. Please contact support.';
+      if (isApi) return res.status(404).json({ success: false, message: msg });
+      req.flash('error', msg);
+      return res.redirect('/user/dashboard');
     }
 
-    // Check if a specific variant was requested or purchased by this user
-    let targetVariantId = req.query.variant_id ? parseInt(req.query.variant_id, 10) : null;
-    if (!targetVariantId && auth.userId) {
-      const purchasedVariantRows = await db.query(
-        `SELECT oi.variant_id
-         FROM orders o
-         JOIN order_items oi ON o.id = oi.order_id
-         WHERE o.user_id = ? AND oi.design_id = ? AND oi.variant_id IS NOT NULL AND (o.status = 'completed' OR LOWER(o.status) = 'paid')
-         ORDER BY o.id DESC LIMIT 1`,
-        [auth.userId, targetDesignId]
-      );
-      if (purchasedVariantRows && purchasedVariantRows[0] && purchasedVariantRows[0].variant_id) {
-        targetVariantId = purchasedVariantRows[0].variant_id;
-      }
-    }
-
+    // Check if a specific variant was requested or purchased by this user (legacy design_file_variants only when whole/legacy variant)
     if (targetVariantId) {
       const [variantRow] = await db.query(
         `SELECT dfv.*, df.storage_key as df_storage_key, df.file_path as df_file_path, df.file_name as df_file_name, df.original_name as df_original_name
@@ -703,13 +724,28 @@ exports.downloadDesignAllZip = async (req, res, next) => {
           return fileStream.pipe(res);
         }
       }
+      if (!wholeDesignPurchased) {
+        const msg = 'Purchased file variant is currently unavailable on server. Please contact support.';
+        if (isApi) return res.status(404).json({ success: false, message: msg });
+        req.flash('error', msg);
+        return res.redirect('/user/dashboard');
+      }
     }
 
-    // Retrieve all non-preview machine files for this design (strictly distinct machine files only, no images or junk)
-    const rawFiles = await db.query(
-      "SELECT * FROM design_files WHERE design_id = ? AND file_kind NOT IN ('image', 'preview') AND is_preview = 0 AND UPPER(COALESCE(file_format, '')) NOT IN ('PNG','JPG','JPEG','WEBP','SVG','AVIF','GIF') ORDER BY sort_order ASC, id ASC",
-      [targetDesignId]
-    ) || [];
+    // Retrieve machine files: either all (whole-design purchase/admin) or ONLY the specific purchased file IDs
+    let rawFiles = [];
+    if (Array.isArray(restrictedPurchasedFileIds) && restrictedPurchasedFileIds.length > 0) {
+      const placeholders = restrictedPurchasedFileIds.map(() => '?').join(',');
+      rawFiles = await db.query(
+        `SELECT * FROM design_files WHERE design_id = ? AND id IN (${placeholders}) AND file_kind NOT IN ('image', 'preview') AND is_preview = 0 AND UPPER(COALESCE(file_format, '')) NOT IN ('PNG','JPG','JPEG','WEBP','SVG','AVIF','GIF') ORDER BY sort_order ASC, id ASC`,
+        [targetDesignId, ...restrictedPurchasedFileIds]
+      ) || [];
+    } else {
+      rawFiles = await db.query(
+        "SELECT * FROM design_files WHERE design_id = ? AND file_kind NOT IN ('image', 'preview') AND is_preview = 0 AND UPPER(COALESCE(file_format, '')) NOT IN ('PNG','JPG','JPEG','WEBP','SVG','AVIF','GIF') ORDER BY sort_order ASC, id ASC",
+        [targetDesignId]
+      ) || [];
+    }
     const machineFiles = filterDistinctFiles(rawFiles);
 
     const rawTitle = design.title || design.slug || `AED_${targetDesignId}`;

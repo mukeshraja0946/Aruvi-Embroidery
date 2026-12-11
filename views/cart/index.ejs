@@ -57,16 +57,18 @@
                 </div>
                 <div class="cart-item-meta">
                   <h4><a href="/design/<%= item.slug %>"><%= item.display_title || item.title %></a></h4>
-                  <% if (item.variant_name) { %>
+                  <% const itemFmtLabel = item.format_label || item.variant_name; %>
+                  <% if (itemFmtLabel) { %>
                     <div style="margin-top: 3px; margin-bottom: 3px;">
                       <span class="badge" style="background: #FAF0E8; color: var(--primary); border: 1px solid rgba(169,50,38,0.2); font-weight: 600; padding: 2px 8px; border-radius: 4px; font-size: 11px; display: inline-flex; align-items: center; gap: 4px;">
-                        <i class="fa-solid fa-microchip" style="font-size: 10px;"></i> <%= item.variant_name %>
+                        <i class="fa-solid fa-microchip" style="font-size: 10px;"></i> <%= itemFmtLabel %>
                       </span>
                     </div>
                   <% } %>
                   <span class="cart-item-cat">Category: <%= item.category_name || 'Embroidery Designs' %></span>
                   <div class="format-pill-row" style="margin-bottom: 0;">
-                    <% (item.formats ? item.formats.split(',').map(s => s.trim()).filter(Boolean) : []).forEach(fmt => { %>
+                    <% const itemPills = itemFmtLabel ? [itemFmtLabel] : (item.formats ? item.formats.split(',').map(s => s.trim()).filter(Boolean) : []); %>
+                    <% itemPills.forEach(fmt => { %>
                       <span class="fmt-pill"><%= fmt %></span>
                     <% }) %>
                   </div>

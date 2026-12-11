@@ -196,20 +196,31 @@ exports.createRazorpayOrder = async (req, res, next) => {
     if (design_id) {
       const singleDesign = await Design.getById(design_id);
       if (singleDesign) {
-        const singleTargetFileId = (req.body.selected_file_id || req.body.variant_id || req.query.selected_file_id || req.query.variant_id)
-          ? parseInt(req.body.selected_file_id || req.body.variant_id || req.query.selected_file_id || req.query.variant_id, 10)
-          : null;
+        const rawSingleFileId = req.body.selected_file_id || req.body.variant_id || req.query.selected_file_id || req.query.variant_id;
+        const singleTargetFileId = rawSingleFileId ? parseInt(rawSingleFileId, 10) : null;
         let singleVariantName = null;
         if (singleTargetFileId && db.isConnected()) {
-          const fRows = await db.query('SELECT format_label, label, file_format FROM design_files WHERE id = ?', [singleTargetFileId]);
-          if (fRows && fRows[0]) singleVariantName = fRows[0].format_label || fRows[0].label || fRows[0].file_format;
+          const fRows = await db.query(
+            "SELECT id, format_label, label, format_group, file_format, file_name, original_name FROM design_files WHERE id = ? AND design_id = ? AND file_kind != 'image' AND is_preview = 0",
+            [singleTargetFileId, singleDesign.id]
+          );
+          if (!fRows || fRows.length === 0) {
+            return res.status(400).json({
+              success: false,
+              message: 'Selected file format is invalid or unavailable.',
+              referenceId: refId
+            });
+          }
+          singleVariantName = Design.getFileDisplayLabel(fRows[0]) || fRows[0].format_label || fRows[0].label || fRows[0].file_format || null;
         }
         cartItems = [{
           design_id: singleDesign.id,
           selected_file_id: singleTargetFileId,
-          variant_id: singleTargetFileId,
+          variant_id: null,
           variant_name: singleVariantName,
+          format_label: singleVariantName,
           title: singleDesign.title,
+          display_title: singleVariantName ? `${singleDesign.title} (${singleVariantName})` : singleDesign.title,
           slug: singleDesign.slug,
           price: parseFloat(singleDesign.price),
           sale_price: singleDesign.sale_price ? parseFloat(singleDesign.sale_price) : null,
@@ -236,6 +247,7 @@ exports.createRazorpayOrder = async (req, res, next) => {
     let dbOriginalTotal = 0;
     let dbSubtotal = 0;
     const verifiedItems = [];
+    const seenPurchaseKeys = new Set();
 
     for (const item of cartItems) {
       const dbDesign = await Design.getById(item.design_id);
@@ -251,21 +263,46 @@ exports.createRazorpayOrder = async (req, res, next) => {
       }
 
       // Check format selections and purchases before Razorpay payment order is created
-      const targetFileId = item.selected_file_id || item.variant_id || null;
+      const targetFileId = item.selected_file_id ? parseInt(item.selected_file_id, 10) : (item.variant_id ? parseInt(item.variant_id, 10) : null);
+      const purchaseKey = `${dbDesign.id}:${targetFileId || 'all'}`;
+      if (seenPurchaseKeys.has(purchaseKey)) {
+        return res.status(400).json({
+          success: false,
+          message: `Duplicate file selection for "${dbDesign.title}" in cart. Please remove duplicates before checkout.`,
+          referenceId: refId
+        });
+      }
+      seenPurchaseKeys.add(purchaseKey);
+
+      let resolvedFormatLabel = item.variant_name || item.format_label || null;
       if (targetFileId) {
-        const alreadyPurchased = await Order.hasUserPurchasedFile(userId, item.design_id, targetFileId);
+        if (db.isConnected()) {
+          const validRows = await db.query(
+            "SELECT id, format_label, label, format_group, file_format, file_name, original_name FROM design_files WHERE id = ? AND design_id = ? AND file_kind != 'image' AND is_preview = 0",
+            [targetFileId, dbDesign.id]
+          );
+          if (!validRows || validRows.length === 0) {
+            return res.status(400).json({
+              success: false,
+              message: `Selected file format for "${dbDesign.title}" is invalid or unavailable.`,
+              referenceId: refId
+            });
+          }
+          resolvedFormatLabel = Design.getFileDisplayLabel(validRows[0]) || resolvedFormatLabel;
+        }
+        const alreadyPurchased = await Order.hasUserPurchasedFile(userId, dbDesign.id, targetFileId);
         if (alreadyPurchased) {
           return res.status(400).json({
             success: false,
-            message: 'You Have Already Purchased This Design. Please Select Some Other File.',
+            message: 'You have already purchased this file. Please select another format to buy again.',
             referenceId: refId
           });
         }
       } else {
-        const dFiles = await db.query(
+        const dFiles = db.isConnected() ? await db.query(
           "SELECT id FROM design_files WHERE design_id = ? AND file_kind != 'image' AND is_preview = 0",
-          [item.design_id]
-        );
+          [dbDesign.id]
+        ) : [];
         if (dFiles && dFiles.length >= 2) {
           return res.status(400).json({
             success: false,
@@ -273,7 +310,7 @@ exports.createRazorpayOrder = async (req, res, next) => {
             referenceId: refId
           });
         }
-        const alreadyPurchased = await Order.hasUserPurchasedDesign(userId, item.design_id);
+        const alreadyPurchased = await Order.hasUserPurchasedDesign(userId, dbDesign.id);
         if (alreadyPurchased) {
           return res.status(400).json({
             success: false,
@@ -295,9 +332,11 @@ exports.createRazorpayOrder = async (req, res, next) => {
         ...item,
         design_id: dbDesign.id,
         selected_file_id: targetFileId,
-        variant_id: targetFileId,
-        variant_name: item.variant_name || item.format_label || null,
+        variant_id: null,
+        variant_name: resolvedFormatLabel,
+        format_label: resolvedFormatLabel,
         title: dbDesign.title,
+        display_title: resolvedFormatLabel ? `${dbDesign.title} (${resolvedFormatLabel})` : dbDesign.title,
         price: origP,
         sale_price: saleP < origP ? saleP : null,
         effective_price: saleP,
@@ -483,6 +522,31 @@ exports.reopenRazorpayOrder = async (req, res, next) => {
 
     if (order.status === 'completed' || order.status === 'paid') {
       return res.json({ success: true, alreadyPaid: true, redirectUrl: `/user/orders/${order.id}` });
+    }
+
+    if (order.items && Array.isArray(order.items)) {
+      for (const item of order.items) {
+        const targetFileId = item.selected_file_id || null;
+        if (targetFileId) {
+          const alreadyPurchased = await Order.hasUserPurchasedFile(order.user_id, item.design_id, targetFileId);
+          if (alreadyPurchased) {
+            return res.status(400).json({
+              success: false,
+              message: 'You have already purchased this file. Please select another format to buy again.',
+              referenceId: refId
+            });
+          }
+        } else {
+          const alreadyPurchased = await Order.hasUserPurchasedDesign(order.user_id, item.design_id);
+          if (alreadyPurchased) {
+            return res.status(400).json({
+              success: false,
+              message: `You have already purchased "${item.title || 'this design'}".`,
+              referenceId: refId
+            });
+          }
+        }
+      }
     }
 
     const amountInPaise = Math.round(Number(order.final_amount) * 100);

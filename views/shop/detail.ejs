@@ -358,11 +358,11 @@
                   <% const filesList=(typeof downloadFiles !=='undefined' && Array.isArray(downloadFiles)) ?
                     downloadFiles : []; const hasMultipleFiles=filesList.length>= 2;
                     const purchasedFileList = (typeof purchasedFileIds !== 'undefined' &&
-                    Array.isArray(purchasedFileIds)) ? purchasedFileIds : [];
+                    Array.isArray(purchasedFileIds)) ? purchasedFileIds.map(id => Number(id)) : [];
                     const defaultSelectedFile = hasMultipleFiles ? filesList[0] : (filesList.length === 1 ? filesList[0]
                     : null);
                     const isDefaultPurchased = (hasMultipleFiles && defaultSelectedFile) ?
-                    purchasedFileList.includes(defaultSelectedFile.id) : false;
+                    purchasedFileList.includes(Number(defaultSelectedFile.id)) : false;
                     const isFullyPurchasedLegacy = (!hasMultipleFiles && typeof hasPurchased !== 'undefined' &&
                     hasPurchased);
 
@@ -489,8 +489,8 @@
                                       </span>
                                       <div class="variant-pills-grid">
                                         <% groupedFiles[grpName].forEach((f, fIdx)=> { %>
-                                          <% const isPurchased=purchasedFileList.includes(f.id); const
-                                            isSelected=(defaultSelectedFile && defaultSelectedFile.id===f.id); const
+                                          <% const isPurchased=purchasedFileList.includes(Number(f.id)); const
+                                            isSelected=(defaultSelectedFile && Number(defaultSelectedFile.id)===Number(f.id)); const
                                             fLabel = f.display_label || getFormatDisplayLabel(f, fIdx); %>
                                             <button type="button"
                                               class="variant-pill-btn file-pill-btn <%= isPurchased ? 'is-purchased' : '' %> <%= isSelected ? 'is-selected' : '' %>"
@@ -516,7 +516,7 @@
                                   <i class="fa-solid fa-triangle-exclamation"></i>
                                   <span id="variantAlertMsg">
                                     <%= isDefaultPurchased
-                                      ? 'You Have Already Purchased This Design. Please Select Some Other File.' : '' %>
+                                      ? 'You have already purchased this file. Please select another format to buy again.' : '' %>
                                   </span>
                                 </div>
 
@@ -1058,7 +1058,7 @@
             isSelectedFilePurchased = isPurchased;
 
             if (isPurchased) {
-              showAlert('You Have Already Purchased This Design. Please Select Some Other File.');
+              showAlert('You have already purchased this file. Please select another format to buy again.');
               if (addToCartBtn) {
                 addToCartBtn.disabled = true;
                 addToCartBtn.style.opacity = '0.5';
@@ -1112,7 +1112,7 @@
         }
         if (isSelectedFilePurchased) {
           e.preventDefault();
-          showAlert('You Have Already Purchased This Design. Please Select Some Other File.');
+          showAlert('You have already purchased this file. Please select another format to buy again.');
           return false;
         }
         return true;

@@ -45,7 +45,9 @@
               home: incomingPages.home === true || incomingPages.home === 'true' || incomingPages.home === 1 || incomingPages.home === '1',
               custom_order: incomingPages.custom_order !== false && incomingPages.custom_order !== 'false' && incomingPages.custom_order !== 0 && incomingPages.custom_order !== '0',
               about: incomingPages.about !== false && incomingPages.about !== 'false' && incomingPages.about !== 0 && incomingPages.about !== '0',
-              design_detail: incomingPages.design_detail !== false && incomingPages.design_detail !== 'false' && incomingPages.design_detail !== 0 && incomingPages.design_detail !== '0'
+              design_detail: incomingPages.design_detail !== false && incomingPages.design_detail !== 'false' && incomingPages.design_detail !== 0 && incomingPages.design_detail !== '0',
+              contact: incomingPages.contact !== false && incomingPages.contact !== 'false' && incomingPages.contact !== 0 && incomingPages.contact !== '0',
+              categories: incomingPages.categories !== false && incomingPages.categories !== 'false' && incomingPages.categories !== 0 && incomingPages.categories !== '0'
             };
             const rawCards = Array.isArray(parsed.cards) && parsed.cards.length > 0 ? parsed.cards : defaultState.cards;
             const cards = rawCards.map((c, i) => ({

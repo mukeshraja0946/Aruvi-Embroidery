@@ -333,16 +333,17 @@
             <div class="design-card-top-row">
               <img src="<%= thumbUrl %>" alt="<%= prev?.altText || item.title %>" width="80" height="80" loading="lazy" class="design-card-thumb" onerror="if (this.src !== '<%= largeUrl %>' && '<%= largeUrl %>' !== '/public/images/placeholder-preview.svg') { this.src = '<%= largeUrl %>'; } else if (this.src.indexOf('placeholder-preview.svg') === -1) { this.src = '/public/images/placeholder-preview.svg'; }">
               <div class="design-card-details">
-                <h3 class="design-card-name"><%= item.title %></h3>
+                <% const purchasedFmtLabel = item.format_label || item.variant_name || null; %>
+                <h3 class="design-card-name"><%= item.display_title || item.title %></h3>
                 <div class="design-card-price">
                   ₹<%= parseFloat(item.price_at_purchase || item.effective_price || item.price || (order.final_amount / (order.items.length || 1))).toFixed(2) %>
                 </div>
-                <div class="design-card-formats-label">Available Formats:</div>
+                <div class="design-card-formats-label"><%= purchasedFmtLabel ? 'Purchased Format:' : 'Available Formats:' %></div>
                 <div class="design-card-format-badges">
                   <% 
-                    const formatsList = item.formats 
-                      ? item.formats.split(',').map(f => f.trim().toUpperCase()) 
-                      : ['DST'];
+                    const formatsList = purchasedFmtLabel
+                      ? [purchasedFmtLabel]
+                      : (item.formats ? item.formats.split(',').map(f => f.trim().toUpperCase()) : ['DST']);
                     [...new Set(formatsList)].forEach(fmt => { 
                   %>
                     <span class="format-badge"><%= fmt %></span>
@@ -351,10 +352,10 @@
               </div>
             </div>
 
-            <!-- Step 12: Download ZIP Button INSIDE Card -->
-            <% if (currentUser) { %>
-              <a href="/user/download/<%= item.design_id || item.id %>" download class="btn-download-zip">
-                <i class="fa-solid fa-download"></i> Download <%= cleanTitle %>.zip
+            <!-- Step 12: Download Button INSIDE Card -->
+            <% if (item.selected_file_id) { %>
+              <a href="/user/download/file/<%= item.selected_file_id %>" download class="btn-download-zip">
+                <i class="fa-solid fa-download"></i> Download <%= purchasedFmtLabel || cleanTitle %>
               </a>
             <% } else { %>
               <a href="/user/download/<%= item.design_id || item.id %>" download class="btn-download-zip">

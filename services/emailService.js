@@ -203,7 +203,7 @@ async function sendPurchaseConfirmationEmail(order) {
 
     let designName = 'Embroidery Design';
     if (order.items && order.items.length > 0) {
-      designName = order.items.map(i => i.title).join(', ');
+      designName = order.items.map(i => i.display_title || i.title).join(', ');
     }
 
     const orderId = order.order_number || `AE-${order.id}`;

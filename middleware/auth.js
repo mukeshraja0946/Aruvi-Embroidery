@@ -98,12 +98,9 @@ async function attachUserAndCart(req, res, next) {
     try {
       const fetchedSettings = await Setting.getAll();
       if (fetchedSettings && typeof fetchedSettings === 'object') {
-        res.locals.siteSettings = {
-          ...(req.app ? req.app.locals.siteSettings : {}),
-          ...fetchedSettings
-        };
+        res.locals.siteSettings = fetchedSettings;
         if (req.app) {
-          req.app.locals.siteSettings = res.locals.siteSettings;
+          req.app.locals.siteSettings = fetchedSettings;
         }
       }
     } catch (settingErr) {

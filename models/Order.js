@@ -131,17 +131,18 @@ class Order {
         const itemMrp = parseFloat(item.price !== undefined ? item.price : (item.mrp !== undefined ? item.mrp : itemSelling));
         const itemDiscount = Math.max(0, itemMrp - itemSelling);
 
-        const chosenFileId = item.selected_file_id || item.variant_id || null;
+        const selectedFileId = item.selected_file_id ? parseInt(item.selected_file_id, 10) : null;
+        const variantId = (!selectedFileId && item.variant_id) ? parseInt(item.variant_id, 10) : null;
         try {
           await db.query(
             'INSERT INTO order_items (order_id, design_id, price_at_purchase, mrp, discount_amount, selected_file_id, variant_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [orderId, item.design_id, itemSelling, itemMrp, itemDiscount, chosenFileId, chosenFileId]
+            [orderId, item.design_id, itemSelling, itemMrp, itemDiscount, selectedFileId, variantId]
           );
         } catch (colErr) {
           try {
             await db.query(
               'INSERT INTO order_items (order_id, design_id, price_at_purchase, mrp, discount_amount, variant_id) VALUES (?, ?, ?, ?, ?, ?)',
-              [orderId, item.design_id, itemSelling, itemMrp, itemDiscount, chosenFileId]
+              [orderId, item.design_id, itemSelling, itemMrp, itemDiscount, selectedFileId || variantId]
             );
           } catch (colErr2) {
             try {
@@ -203,6 +204,29 @@ class Order {
     return { orderId, orderNumber };
   }
 
+  static _enrichOrderItemLabel(item) {
+    let fmtName = '';
+    if (item.selected_file_id) {
+      const Design = require('./Design');
+      fmtName = Design.getFileDisplayLabel({
+        format_label: item.format_label,
+        label: item.file_label,
+        file_format: item.file_format,
+        original_name: item.original_name,
+        file_name: item.file_name
+      });
+    } else {
+      fmtName = (item.format_label || item.file_label || item.variant_name || '').trim();
+    }
+    const cleanFmt = fmtName ? fmtName.trim() : null;
+    return {
+      ...item,
+      format_name: cleanFmt,
+      format_label: cleanFmt,
+      display_title: cleanFmt ? `${item.title} (${cleanFmt})` : item.title
+    };
+  }
+
   static async getById(id) {
     if (db.isConnected()) {
       const rows = await db.query('SELECT * FROM orders WHERE id = ? LIMIT 1', [id]);
@@ -210,24 +234,17 @@ class Order {
 
       const order = rows[0];
       const itemsSql = `
-        SELECT oi.*, df.format_label, df.label as file_label, df.file_format, df.format_group,
+        SELECT oi.*, df.format_label, df.label as file_label, df.file_format, df.format_group, df.original_name, df.file_name,
                dfv.variant_name, dfv.variant_group, d.title, d.slug, d.hoop_size, d.dimensions, d.formats, d.price as d_mrp, d.sale_price as d_sale_price,
                (SELECT image_url FROM design_images WHERE design_id = d.id ORDER BY is_primary DESC, id ASC LIMIT 1) as primary_image
         FROM order_items oi
         JOIN designs d ON oi.design_id = d.id
         LEFT JOIN design_files df ON oi.selected_file_id = df.id
-        LEFT JOIN design_file_variants dfv ON oi.variant_id = dfv.id
+        LEFT JOIN design_file_variants dfv ON (oi.selected_file_id IS NULL AND oi.variant_id = dfv.id)
         WHERE oi.order_id = ?
       `;
       const rawItems = await db.query(itemsSql, [order.id]);
-      order.items = (rawItems || []).map(item => {
-        const fmtName = (item.format_label || item.file_label || item.variant_name || (item.selected_file_id ? item.file_format : '') || '').trim();
-        return {
-          ...item,
-          format_name: fmtName || null,
-          display_title: fmtName ? `${item.title} (${fmtName})` : item.title
-        };
-      });
+      order.items = (rawItems || []).map(item => this._enrichOrderItemLabel(item));
       return order;
     }
     return fallbackOrders.find(o => o.id == id) || null;
@@ -247,24 +264,17 @@ class Order {
       const orders = await db.query('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC', [userId]);
       for (const order of orders) {
         const rawItems = await db.query(
-          `SELECT oi.*, df.format_label, df.label as file_label, df.file_format, df.format_group,
+          `SELECT oi.*, df.format_label, df.label as file_label, df.file_format, df.format_group, df.original_name, df.file_name,
                   dfv.variant_name, dfv.variant_group, d.title, d.slug,
                   (SELECT image_url FROM design_images WHERE design_id = d.id ORDER BY is_primary DESC, id ASC LIMIT 1) as primary_image
            FROM order_items oi
            JOIN designs d ON oi.design_id = d.id
            LEFT JOIN design_files df ON oi.selected_file_id = df.id
-           LEFT JOIN design_file_variants dfv ON oi.variant_id = dfv.id
+           LEFT JOIN design_file_variants dfv ON (oi.selected_file_id IS NULL AND oi.variant_id = dfv.id)
            WHERE oi.order_id = ?`,
           [order.id]
         );
-        order.items = (rawItems || []).map(item => {
-          const fmtName = (item.format_label || item.file_label || item.variant_name || (item.selected_file_id ? item.file_format : '') || '').trim();
-          return {
-            ...item,
-            format_name: fmtName || null,
-            display_title: fmtName ? `${item.title} (${fmtName})` : item.title
-          };
-        });
+        order.items = (rawItems || []).map(item => this._enrichOrderItemLabel(item));
       }
       return orders;
     }
@@ -387,7 +397,9 @@ class Order {
       const sql = `
         SELECT MIN(oi.id) as order_item_id, oi.selected_file_id, oi.variant_id,
                COALESCE(df.format_label, df.label, dfv.variant_name) as format_label,
+               df.label as file_label, dfv.variant_name,
                COALESCE(df.format_group, dfv.variant_group) as format_group,
+               df.original_name, df.file_name, df.file_format,
                d.id as design_id, d.title, d.slug, d.hoop_size, d.formats,
                MAX(oi.price_at_purchase) as price_at_purchase,
                MAX(o.created_at) as purchase_date,
@@ -403,12 +415,13 @@ class Order {
         JOIN order_items oi ON o.id = oi.order_id
         JOIN designs d ON oi.design_id = d.id
         LEFT JOIN design_files df ON oi.selected_file_id = df.id
-        LEFT JOIN design_file_variants dfv ON oi.variant_id = dfv.id
+        LEFT JOIN design_file_variants dfv ON (oi.selected_file_id IS NULL AND oi.variant_id = dfv.id)
         WHERE o.user_id = ? AND (o.status = 'completed' OR LOWER(o.status) = 'paid')
-        GROUP BY d.id, COALESCE(oi.selected_file_id, oi.variant_id, 0), oi.selected_file_id, oi.variant_id, df.format_label, df.label, dfv.variant_name, df.format_group, dfv.variant_group, d.title, d.slug, d.hoop_size, d.formats
+        GROUP BY d.id, COALESCE(oi.selected_file_id, oi.variant_id, 0), oi.selected_file_id, oi.variant_id, df.format_label, df.label, dfv.variant_name, df.format_group, dfv.variant_group, df.original_name, df.file_name, df.file_format, d.title, d.slug, d.hoop_size, d.formats
         ORDER BY purchase_date DESC
       `;
-      return await db.query(sql, [userId]);
+      const rows = await db.query(sql, [userId]);
+      return (rows || []).map(r => this._enrichOrderItemLabel(r));
     }
     return [
       {
@@ -470,22 +483,45 @@ class Order {
     return userOrders.some(o => o.items && o.items.some(i => i.design_id == designId));
   }
 
-  static async hasUserPurchasedFile(userId, designId, fileId) {
+  static async hasUserPurchasedWholeDesign(userId, designId) {
     if (!userId || !designId) return false;
-    if (!fileId) {
-      return this.hasUserPurchasedDesign(userId, designId);
-    }
     if (db.isConnected()) {
       try {
         const sql = `
           SELECT 1 FROM orders o
           JOIN order_items oi ON o.id = oi.order_id
           WHERE o.user_id = ? AND oi.design_id = ?
-            AND (oi.selected_file_id = ? OR oi.variant_id = ? OR (oi.selected_file_id IS NULL AND oi.variant_id IS NULL))
+            AND oi.selected_file_id IS NULL AND oi.variant_id IS NULL
             AND (o.status = 'completed' OR LOWER(o.status) = 'paid')
           LIMIT 1
         `;
-        const rows = await db.query(sql, [userId, designId, fileId, fileId]);
+        const rows = await db.query(sql, [userId, designId]);
+        return !!(rows && rows.length > 0);
+      } catch (err) {
+        console.error('hasUserPurchasedWholeDesign error:', err.message);
+      }
+    }
+    return false;
+  }
+
+  static async hasUserPurchasedFile(userId, designId, fileId) {
+    if (!userId || !designId) return false;
+    if (!fileId) {
+      return this.hasUserPurchasedDesign(userId, designId);
+    }
+    const numericFileId = parseInt(fileId, 10);
+    if (isNaN(numericFileId) || numericFileId <= 0) return false;
+    if (db.isConnected()) {
+      try {
+        const sql = `
+          SELECT 1 FROM orders o
+          JOIN order_items oi ON o.id = oi.order_id
+          WHERE o.user_id = ? AND oi.design_id = ?
+            AND (oi.selected_file_id = ? OR (oi.selected_file_id IS NULL AND oi.variant_id = ?) OR (oi.selected_file_id IS NULL AND oi.variant_id IS NULL))
+            AND (o.status = 'completed' OR LOWER(o.status) = 'paid')
+          LIMIT 1
+        `;
+        const rows = await db.query(sql, [userId, designId, numericFileId, numericFileId]);
         return !!(rows && rows.length > 0);
       } catch (err) {
         console.error('hasUserPurchasedFile error:', err.message);
@@ -506,7 +542,9 @@ class Order {
             AND (o.status = 'completed' OR LOWER(o.status) = 'paid')
         `;
         const rows = await db.query(sql, [userId, designId]);
-        return Array.isArray(rows) ? rows.map(r => r.file_id).filter(Boolean) : [];
+        return Array.isArray(rows)
+          ? [...new Set(rows.map(r => Number(r.file_id)).filter(n => !isNaN(n) && n > 0))]
+          : [];
       } catch (err) {
         console.error('getPurchasedFileIdsByUser error:', err.message);
         return [];

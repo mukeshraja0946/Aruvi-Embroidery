@@ -109,13 +109,12 @@ const defaultFormatKeywordDictionary = [
   { keyword: 'XXX', label: 'XXX', group: 'XXX' }
 ];
 
-// In-Memory Settings & Branding Cache with Cross-Worker Version Validation
+// Last-known-good DB snapshot (used ONLY when database is temporarily unreachable)
 let cachedSettings = null;
-let cachedVersionSig = '';
-let settingsCacheTimestamp = 0;
-const SETTINGS_CACHE_TTL_MS = 60000; // 60 seconds
+// In-process mutex to serialize overlapping settings writes cleanly
+let settingsWriteMutex = Promise.resolve();
 
-const fallbackSettings = {
+const DEFAULT_SETTINGS = Object.freeze({
   feature_cards: JSON.stringify(defaultFeatureCards),
   shop_name: 'ARUVI EMBROIDERY STUDIO',
   tagline: 'Where Threads Tell Stories',
@@ -222,7 +221,7 @@ const fallbackSettings = {
   preloader_color_thread: '#EFC09B',
   preloader_color_stitch: '#911628',
   preloader_custom_url: ''
-};
+});
 
 class Setting {
   static getDefaultFormatKeywordDictionary() {
@@ -264,7 +263,7 @@ class Setting {
   }
 
   static async getFormatKeywordDictionary() {
-    const raw = await Setting.get('format_keyword_dictionary', fallbackSettings.format_keyword_dictionary);
+    const raw = await Setting.get('format_keyword_dictionary', DEFAULT_SETTINGS.format_keyword_dictionary);
     return Setting.parseFormatKeywordDictionary(raw);
   }
 
@@ -369,8 +368,10 @@ class Setting {
     let raw = null;
     if (settingsSource && settingsSource.feature_cards) {
       raw = settingsSource.feature_cards;
-    } else if (fallbackSettings.feature_cards) {
-      raw = fallbackSettings.feature_cards;
+    } else if (cachedSettings && cachedSettings.feature_cards) {
+      raw = cachedSettings.feature_cards;
+    } else {
+      raw = DEFAULT_SETTINGS.feature_cards;
     }
 
     const config = Setting.parseFeatureCards(raw);
@@ -391,46 +392,73 @@ class Setting {
       .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
   }
 
-  static syncAliases(key, value) {
-    fallbackSettings[key] = String(value);
+  static syncAliasesInto(target, key, value) {
+    if (!target || typeof target !== 'object') return;
+    const strVal = String(value);
+    target[key] = strVal;
 
     // Maintain key alias mappings for frontend/API backwards compatibility
-    if (key === 'upi_id') fallbackSettings['upiId'] = String(value);
-    if (key === 'upiId') fallbackSettings['upi_id'] = String(value);
+    if (key === 'upi_id') target['upiId'] = strVal;
+    if (key === 'upiId') target['upi_id'] = strVal;
 
     if (key === 'upi_name') {
-      fallbackSettings['upiName'] = String(value);
-      fallbackSettings['upiMerchantName'] = String(value);
+      target['upiName'] = strVal;
+      target['upiMerchantName'] = strVal;
     }
     if (key === 'upiName' || key === 'upiMerchantName') {
-      fallbackSettings['upi_name'] = String(value);
-      fallbackSettings['upiName'] = String(value);
-      fallbackSettings['upiMerchantName'] = String(value);
+      target['upi_name'] = strVal;
+      target['upiName'] = strVal;
+      target['upiMerchantName'] = strVal;
     }
+  }
+
+  static syncAliases(key, value) {
+    if (!cachedSettings) cachedSettings = { ...DEFAULT_SETTINGS };
+    Setting.syncAliasesInto(cachedSettings, key, value);
   }
 
   static invalidateCache() {
     cachedSettings = null;
-    cachedVersionSig = '';
-    settingsCacheTimestamp = 0;
   }
 
   static async get(key, defaultValue = null) {
-    if (cachedSettings && cachedSettings[key] !== undefined) {
-      return cachedSettings[key];
-    }
     try {
+      if (!db.isConnected()) {
+        await db.initPool().catch(() => {});
+      }
       if (db.isConnected()) {
-        const rows = await db.query('SELECT setting_value FROM settings WHERE setting_key = ? LIMIT 1', [key], { timeout: 3000 });
+        let rows;
+        if (key === 'upiId' || key === 'upi_id') {
+          rows = await db.query(
+            "SELECT setting_value FROM settings WHERE setting_key IN (?, 'upi_id', 'upiId') ORDER BY CASE WHEN setting_key = ? THEN 0 ELSE 1 END, updated_at DESC, id DESC LIMIT 1",
+            [key, key],
+            { timeout: 3000 }
+          );
+        } else if (key === 'upiMerchantName' || key === 'upiName' || key === 'upi_name') {
+          rows = await db.query(
+            "SELECT setting_value FROM settings WHERE setting_key IN (?, 'upi_name', 'upiMerchantName', 'upiName') ORDER BY CASE WHEN setting_key = ? THEN 0 ELSE 1 END, updated_at DESC, id DESC LIMIT 1",
+            [key, key],
+            { timeout: 3000 }
+          );
+        } else {
+          rows = await db.query(
+            'SELECT setting_value FROM settings WHERE setting_key = ? ORDER BY updated_at DESC, id DESC LIMIT 1',
+            [key],
+            { timeout: 3000 }
+          );
+        }
         if (Array.isArray(rows) && rows.length > 0 && rows[0].setting_value !== null && rows[0].setting_value !== undefined) {
           return rows[0].setting_value;
         }
       }
     } catch (err) {
       console.warn(`[Setting.get error for ${key}]:`, err.message);
+      if (cachedSettings && cachedSettings[key] !== undefined) {
+        return cachedSettings[key];
+      }
     }
-    if (fallbackSettings[key] !== undefined) {
-      return fallbackSettings[key];
+    if (DEFAULT_SETTINGS[key] !== undefined) {
+      return DEFAULT_SETTINGS[key];
     }
     return defaultValue;
   }
@@ -472,57 +500,9 @@ class Setting {
     };
   }
 
-  static async getAll() {
-    const now = Date.now();
-    let liveVersionSig = '';
-    let dbLoaded = false;
-
-    try {
-      if (db.isConnected()) {
-        // Lightweight version check ensures cross-worker coherence when Admin updates branding
-        if (cachedSettings && cachedVersionSig && (now - settingsCacheTimestamp < SETTINGS_CACHE_TTL_MS)) {
-          const verRows = await db.query(
-            'SELECT COALESCE(MAX(updated_at), "") AS max_upd, COUNT(*) AS cnt FROM settings',
-            [],
-            { timeout: 1500 }
-          );
-          if (Array.isArray(verRows) && verRows[0]) {
-            liveVersionSig = `${verRows[0].max_upd}|${verRows[0].cnt}`;
-            if (liveVersionSig === cachedVersionSig) {
-              return { ...cachedSettings };
-            }
-          }
-        }
-
-        const rows = await db.query('SELECT setting_key, setting_value FROM settings', [], { timeout: 3000 });
-        if (Array.isArray(rows) && rows.length > 0) {
-          rows.forEach(r => {
-            if (r.setting_key && r.setting_value !== null && r.setting_value !== undefined) {
-              Setting.syncAliases(r.setting_key, r.setting_value);
-            }
-          });
-          dbLoaded = true;
-          if (!liveVersionSig) {
-            const verRows = await db.query(
-              'SELECT COALESCE(MAX(updated_at), "") AS max_upd, COUNT(*) AS cnt FROM settings',
-              [],
-              { timeout: 1500 }
-            ).catch(() => null);
-            if (Array.isArray(verRows) && verRows[0]) {
-              liveVersionSig = `${verRows[0].max_upd}|${verRows[0].cnt}`;
-            }
-          }
-        }
-      }
-    } catch (err) {
-      console.error('[Setting.getAll error]:', err.message);
-      if (cachedSettings) {
-        return { ...cachedSettings }; // Return last known good DB cache if DB is slow or offline
-      }
-    }
-
+  static _resolveSettingsObject(rawMap) {
     const storage = require('../config/storage');
-    const resolved = { ...fallbackSettings };
+    const resolved = { ...rawMap };
     resolved.logo_url = storage.resolveBrandAsset('logo', resolved.logo_url);
     const hasCustomMobileLogo = Boolean(resolved.mobile_logo_url && resolved.mobile_logo_url.trim() && resolved.mobile_logo_url.trim() !== '/public/assets/brand/logo.png');
     resolved.mobile_logo_url = hasCustomMobileLogo
@@ -534,40 +514,47 @@ class Setting {
     // Provide masked secrets for admin form
     resolved.razorpay_key_secret_masked = maskSecret(resolved.razorpay_key_secret);
     resolved.razorpay_webhook_secret_masked = maskSecret(resolved.razorpay_webhook_secret);
-
-    // Only cache once real DB settings loaded so cold boot/DB timeout never locks fallback logo for 60s
-    if (dbLoaded) {
-      cachedSettings = { ...resolved };
-      cachedVersionSig = liveVersionSig || `loaded_${now}`;
-      settingsCacheTimestamp = now;
-    }
-
     return resolved;
   }
 
-  static async updateAll(settingsData) {
-    if (!settingsData || typeof settingsData !== 'object') return true;
+  static async getAll() {
+    const fresh = { ...DEFAULT_SETTINGS };
+    let dbLoaded = false;
 
-    // Process secrets: encrypt if provided, skip if masked placeholders
-    const payload = { ...settingsData };
-    if (payload.razorpay_key_secret !== undefined) {
-      const trimmed = String(payload.razorpay_key_secret).trim();
-      if (trimmed.startsWith('••••') || !trimmed) {
-        delete payload.razorpay_key_secret;
-      } else {
-        payload.razorpay_key_secret = encryptSecret(trimmed);
+    try {
+      if (!db.isConnected()) {
+        await db.initPool().catch(() => {});
+      }
+      if (db.isConnected()) {
+        const rows = await db.query(
+          'SELECT setting_key, setting_value FROM settings ORDER BY updated_at ASC, id ASC',
+          [],
+          { timeout: 3000 }
+        );
+        if (Array.isArray(rows) && rows.length > 0) {
+          rows.forEach(r => {
+            if (r.setting_key && r.setting_value !== null && r.setting_value !== undefined) {
+              Setting.syncAliasesInto(fresh, r.setting_key, r.setting_value);
+            }
+          });
+          dbLoaded = true;
+        }
+      }
+    } catch (err) {
+      console.error('[Setting.getAll error]:', err.message);
+      if (cachedSettings) {
+        return { ...cachedSettings }; // Return last known good DB snapshot ONLY when DB is unreachable
       }
     }
-    if (payload.razorpay_webhook_secret !== undefined) {
-      const trimmed = String(payload.razorpay_webhook_secret).trim();
-      if (trimmed.startsWith('••••') || !trimmed) {
-        delete payload.razorpay_webhook_secret;
-      } else {
-        payload.razorpay_webhook_secret = encryptSecret(trimmed);
-      }
-    }
 
-    // Process feature_cards structured configuration with bidirectional sync
+    const resolved = Setting._resolveSettingsObject(fresh);
+    if (dbLoaded) {
+      cachedSettings = { ...resolved };
+    }
+    return resolved;
+  }
+
+  static _syncFeatureCardsPayload(payload, baseFeatureCardsRaw) {
     if (payload.feature_cards !== undefined) {
       const parsedConfig = Setting.parseFeatureCards(payload.feature_cards);
       payload.feature_cards = JSON.stringify(parsedConfig);
@@ -602,7 +589,7 @@ class Setting {
       payload.feature_card4_title !== undefined
     ) {
       // Legacy form submission without explicit feature_cards: update feature_cards in sync
-      const currentConfig = Setting.parseFeatureCards(fallbackSettings.feature_cards);
+      const currentConfig = Setting.parseFeatureCards(baseFeatureCardsRaw || DEFAULT_SETTINGS.feature_cards);
       if (payload.feature_card1_title !== undefined && currentConfig.cards[0]) {
         currentConfig.cards[0].title = String(payload.feature_card1_title).replace(/<[^>]*>/g, '').trim().slice(0, 40);
         if (payload.feature_card1_subtitle !== undefined) currentConfig.cards[0].subtitle = String(payload.feature_card1_subtitle).replace(/<[^>]*>/g, '').trim().slice(0, 80);
@@ -625,40 +612,116 @@ class Setting {
       }
       payload.feature_cards = JSON.stringify(currentConfig);
     }
+  }
 
-    // 1. Synchronize in-memory fallback settings immediately
-    for (const [key, value] of Object.entries(payload)) {
-      if (value !== undefined && value !== null) {
-        Setting.syncAliases(key, value);
-      }
-    }
+  static async updateAll(settingsData) {
+    if (!settingsData || typeof settingsData !== 'object') return true;
 
-    // 2. Persist to MySQL database table settings
-    try {
-      if (db.isConnected()) {
-        for (const [key, value] of Object.entries(payload)) {
-          if (value !== undefined && value !== null) {
-            const strVal = String(value);
-            await db.query(
-              'INSERT INTO settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = ?',
-              [key, strVal, strVal]
-            );
-
-            // Save aliases explicitly to DB as well for SQL query consistency
-            if (key === 'upi_id') {
-              await db.query('INSERT INTO settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = ?', ['upiId', strVal, strVal]);
-            }
-            if (key === 'upi_name') {
-              await db.query('INSERT INTO settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = ?', ['upiMerchantName', strVal, strVal]);
-            }
-          }
+    const runSave = async () => {
+      // Process secrets: encrypt if provided, skip if masked placeholders
+      const payload = { ...settingsData };
+      if (payload.razorpay_key_secret !== undefined) {
+        const trimmed = String(payload.razorpay_key_secret).trim();
+        if (trimmed.startsWith('••••') || !trimmed) {
+          delete payload.razorpay_key_secret;
+        } else {
+          payload.razorpay_key_secret = encryptSecret(trimmed);
         }
       }
-    } catch (err) {
-      console.error('[Setting.updateAll DB error]:', err.message);
-    }
-    Setting.invalidateCache();
-    return true;
+      if (payload.razorpay_webhook_secret !== undefined) {
+        const trimmed = String(payload.razorpay_webhook_secret).trim();
+        if (trimmed.startsWith('••••') || !trimmed) {
+          delete payload.razorpay_webhook_secret;
+        } else {
+          payload.razorpay_webhook_secret = encryptSecret(trimmed);
+        }
+      }
+
+      if (!db.isConnected()) {
+        await db.initPool().catch(() => {});
+      }
+
+      if (db.isConnected()) {
+        const conn = await db.getConnection();
+        let lockAcquired = false;
+        try {
+          const [lockRows] = await conn.query("SELECT GET_LOCK('aruvi_settings_write_lock', 5) AS acquired");
+          lockAcquired = Boolean(lockRows && lockRows[0] && lockRows[0].acquired === 1);
+          await conn.beginTransaction();
+
+          let liveFeatureCards = (cachedSettings && cachedSettings.feature_cards) || DEFAULT_SETTINGS.feature_cards;
+          if (
+            payload.feature_cards === undefined &&
+            (payload.feature_card1_title !== undefined ||
+             payload.feature_card2_title !== undefined ||
+             payload.feature_card3_title !== undefined ||
+             payload.feature_card4_title !== undefined)
+          ) {
+            const [fcRows] = await conn.query(
+              "SELECT setting_value FROM settings WHERE setting_key = 'feature_cards' ORDER BY updated_at DESC, id DESC LIMIT 1 FOR UPDATE"
+            );
+            if (fcRows && fcRows[0] && fcRows[0].setting_value) {
+              liveFeatureCards = fcRows[0].setting_value;
+            }
+          }
+          Setting._syncFeatureCardsPayload(payload, liveFeatureCards);
+
+          const persistEntries = [];
+          for (const [key, value] of Object.entries(payload)) {
+            if (value !== undefined && value !== null) {
+              const strVal = String(value);
+              persistEntries.push([key, strVal]);
+              if (key === 'upi_id') persistEntries.push(['upiId', strVal]);
+              if (key === 'upiId') persistEntries.push(['upi_id', strVal]);
+              if (key === 'upi_name') {
+                persistEntries.push(['upiName', strVal]);
+                persistEntries.push(['upiMerchantName', strVal]);
+              }
+              if (key === 'upiName' || key === 'upiMerchantName') {
+                persistEntries.push(['upi_name', strVal]);
+                persistEntries.push(['upiName', strVal]);
+                persistEntries.push(['upiMerchantName', strVal]);
+              }
+            }
+          }
+          persistEntries.push(['_settings_version', `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`]);
+
+          for (const [k, v] of persistEntries) {
+            await conn.query(
+              'INSERT INTO settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = CURRENT_TIMESTAMP',
+              [k, v]
+            );
+          }
+
+          await conn.commit();
+        } catch (err) {
+          await conn.rollback().catch(() => {});
+          console.error('[Setting.updateAll DB error]:', err.message);
+          throw err;
+        } finally {
+          if (lockAcquired) {
+            await conn.query("SELECT RELEASE_LOCK('aruvi_settings_write_lock')").catch(() => {});
+          }
+          conn.release();
+        }
+      } else {
+        Setting._syncFeatureCardsPayload(payload, (cachedSettings && cachedSettings.feature_cards) || DEFAULT_SETTINGS.feature_cards);
+      }
+
+      // Synchronize offline fallback snapshot after commit
+      if (!cachedSettings) cachedSettings = { ...DEFAULT_SETTINGS };
+      for (const [key, value] of Object.entries(payload)) {
+        if (value !== undefined && value !== null) {
+          Setting.syncAliasesInto(cachedSettings, key, value);
+        }
+      }
+      cachedSettings = Setting._resolveSettingsObject(cachedSettings);
+      return true;
+    };
+
+    const nextWrite = settingsWriteMutex.then(runSave, runSave);
+    settingsWriteMutex = nextWrite.catch(() => {});
+    return nextWrite;
   }
 
   static async set(key, value) {

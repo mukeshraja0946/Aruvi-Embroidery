@@ -1196,7 +1196,7 @@
                             <%
                               const fname = f.original_name || f.file_name || 'File';
                               const ext = (f.file_format || fname.split('.').pop() || 'FILE').toUpperCase();
-                              const displayLabel = f.format_label || f.label || fname;
+                              const displayLabel = f.display_label || f.format_label || f.label || fname;
                               const sz = f.file_size ? (f.file_size > 1048576 ? (f.file_size / 1048576).toFixed(1) + ' MB' : Math.round(f.file_size / 1024) + ' KB') : '';
                             %>
                             <div class="dash-file-row">

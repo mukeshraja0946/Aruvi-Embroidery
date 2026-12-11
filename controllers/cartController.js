@@ -88,7 +88,7 @@ exports.addToCart = async (req, res, next) => {
       if (userId) {
         const alreadyBought = await Order.hasUserPurchasedFile(userId, design.id, chosenFile.id);
         if (alreadyBought) {
-          const errMsg = 'You Have Already Purchased This Design. Please Select Some Other File.';
+          const errMsg = 'You have already purchased this file. Please select another format to buy again.';
           if (req.xhr || req.headers.accept?.includes('json')) {
             return res.status(400).json({ success: false, message: errMsg });
           }
@@ -114,9 +114,9 @@ exports.addToCart = async (req, res, next) => {
     }
 
     const assignedFileId = chosenFile ? chosenFile.id : (targetFileId ? parseInt(targetFileId, 10) : null);
-    await Cart.addItem(userId, req.session.cartSessionId, design_id, assignedFileId);
+    await Cart.addItem(userId, req.session.cartSessionId, design_id, assignedFileId, null);
 
-    const fmtLabel = chosenFile ? (chosenFile.format_label || chosenFile.label || chosenFile.file_format) : null;
+    const fmtLabel = chosenFile ? Design.getFileDisplayLabel(chosenFile) : null;
     const displayName = fmtLabel ? `${design.title} (${fmtLabel.trim()})` : design.title;
 
     if (req.xhr || req.headers.accept?.includes('json')) {
@@ -180,7 +180,7 @@ exports.buyNow = async (req, res, next) => {
       if (userId) {
         const alreadyBought = await Order.hasUserPurchasedFile(userId, design.id, chosenFile.id);
         if (alreadyBought) {
-          req.flash('error', 'You Have Already Purchased This Design. Please Select Some Other File.');
+          req.flash('error', 'You have already purchased this file. Please select another format to buy again.');
           return res.redirect(`/design/${design.slug}`);
         }
       }
@@ -202,7 +202,7 @@ exports.buyNow = async (req, res, next) => {
     }
 
     const assignedFileId = chosenFile ? chosenFile.id : (targetFileId ? parseInt(targetFileId, 10) : null);
-    await Cart.addItem(userId, req.session ? req.session.cartSessionId : null, design_id, assignedFileId);
+    await Cart.addItem(userId, req.session ? req.session.cartSessionId : null, design_id, assignedFileId, null);
     res.redirect('/checkout');
   } catch (err) {
     console.error('[Buy Now Error]:', err.message || err);

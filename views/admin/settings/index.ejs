@@ -373,6 +373,7 @@
 
       <form action="/admin/settings?_csrf=<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>" method="POST" enctype="multipart/form-data">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="_preloader_form_present" value="1">
 
         <!-- Card 1: Branding & Logo Management (Requirement 5 & 6) -->
         <div class="admin-card-box" style="margin-bottom: 1.8rem; padding: 1.8rem;">
@@ -1313,7 +1314,7 @@
               const dictRulesList = (typeof formatKeywordDictionary !== 'undefined' && Array.isArray(formatKeywordDictionary)) ? formatKeywordDictionary : [];
               const defaultDictJson = JSON.stringify((typeof defaultFormatKeywordDictionary !== 'undefined' && Array.isArray(defaultFormatKeywordDictionary)) ? defaultFormatKeywordDictionary : dictRulesList);
             %>
-            <input type="hidden" name="format_keyword_dictionary_json" id="formatKeywordDictionaryJson" value='<%= JSON.stringify(dictRulesList) %>'>
+            <input type="hidden" name="format_keyword_dictionary_json" id="formatKeywordDictionaryJson" value="<%= JSON.stringify(dictRulesList) %>">
 
             <div style="overflow-x: auto; border: 1px solid var(--admin-border); border-radius: 10px; background: #FAF6F0;">
               <table id="formatKeywordDictTable" style="width: 100%; border-collapse: collapse; font-size: 0.82rem;">

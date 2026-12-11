@@ -18,7 +18,7 @@ class Cart {
             FROM cart_items ci
             JOIN designs d ON ci.design_id = d.id
             LEFT JOIN design_files df ON ci.selected_file_id = df.id
-            LEFT JOIN design_file_variants dfv ON ci.variant_id = dfv.id
+            LEFT JOIN design_file_variants dfv ON (ci.selected_file_id IS NULL AND ci.variant_id = dfv.id)
             WHERE ci.user_id = ?
           `;
           params = [userId];
@@ -32,7 +32,7 @@ class Cart {
             FROM cart_items ci
             JOIN designs d ON ci.design_id = d.id
             LEFT JOIN design_files df ON ci.selected_file_id = df.id
-            LEFT JOIN design_file_variants dfv ON ci.variant_id = dfv.id
+            LEFT JOIN design_file_variants dfv ON (ci.selected_file_id IS NULL AND ci.variant_id = dfv.id)
             WHERE ci.session_id = ?
           `;
           params = [sessionId];
@@ -47,18 +47,31 @@ class Cart {
     }
 
     const key = userId ? `user_${userId}` : `sess_${sessionId}`;
-    let designIds = fallbackCarts.get(key);
-    if (!designIds) {
-      designIds = [];
-      fallbackCarts.set(key, designIds);
+    let entries = fallbackCarts.get(key);
+    if (!entries) {
+      entries = [];
+      fallbackCarts.set(key, entries);
     }
     const items = [];
-    for (const dId of designIds) {
+    for (const entry of entries) {
+      const dId = typeof entry === 'object' ? entry.design_id : entry;
+      const selFileId = typeof entry === 'object' ? (entry.selected_file_id || null) : null;
+      const varId = typeof entry === 'object' ? (entry.variant_id || null) : null;
       const design = await Design.getById(dId);
       if (design) {
+        const matchedFile = (selFileId && Array.isArray(design.files))
+          ? design.files.find(f => Number(f.id) === Number(selFileId))
+          : null;
         items.push({
           cart_item_id: dId,
           design_id: design.id,
+          selected_file_id: selFileId,
+          variant_id: varId,
+          format_label: matchedFile ? (matchedFile.format_label || matchedFile.label || null) : null,
+          file_label: matchedFile ? matchedFile.label : null,
+          file_format: matchedFile ? matchedFile.file_format : null,
+          file_name: matchedFile ? matchedFile.file_name : null,
+          original_name: matchedFile ? matchedFile.original_name : null,
           title: design.title,
           slug: design.slug,
           price: design.price,
@@ -83,7 +96,18 @@ class Cart {
         : origPrice;
       originalTotal += origPrice;
       subtotal += currentPrice;
-      const chosenFormat = (item.format_label || item.file_label || item.variant_name || (item.selected_file_id ? (item.file_format || '') : ''));
+      let chosenFormat = '';
+      if (item.selected_file_id) {
+        chosenFormat = Design.getFileDisplayLabel({
+          format_label: item.format_label,
+          label: item.file_label,
+          file_format: item.file_format,
+          original_name: item.original_name,
+          file_name: item.file_name
+        });
+      } else {
+        chosenFormat = (item.format_label || item.file_label || item.variant_name || '');
+      }
       const cleanFormat = chosenFormat ? chosenFormat.trim() : '';
       const displayTitle = cleanFormat
         ? `${item.title} (${cleanFormat})`
@@ -112,26 +136,39 @@ class Cart {
 
   static async addItem(userId, sessionId, designId, selectedFileId = null, variantId = null) {
     if (!designId) return false;
-    const fId = selectedFileId ? parseInt(selectedFileId, 10) : (variantId ? parseInt(variantId, 10) : null);
+    const cleanSelectedFileId = selectedFileId ? parseInt(selectedFileId, 10) : null;
+    const cleanVariantId = (!cleanSelectedFileId && variantId) ? parseInt(variantId, 10) : null;
     if (db.isConnected()) {
       try {
         let checkSql, checkParams;
         if (userId) {
-          checkSql = fId
-            ? 'SELECT id FROM cart_items WHERE user_id = ? AND design_id = ? AND (selected_file_id = ? OR (selected_file_id IS NULL AND variant_id = ?))'
-            : 'SELECT id FROM cart_items WHERE user_id = ? AND design_id = ? AND selected_file_id IS NULL AND variant_id IS NULL';
-          checkParams = fId ? [userId, designId, fId, fId] : [userId, designId];
+          if (cleanSelectedFileId) {
+            checkSql = 'SELECT id FROM cart_items WHERE user_id = ? AND design_id = ? AND (selected_file_id = ? OR (selected_file_id IS NULL AND variant_id = ?))';
+            checkParams = [userId, designId, cleanSelectedFileId, cleanSelectedFileId];
+          } else if (cleanVariantId) {
+            checkSql = 'SELECT id FROM cart_items WHERE user_id = ? AND design_id = ? AND selected_file_id IS NULL AND variant_id = ?';
+            checkParams = [userId, designId, cleanVariantId];
+          } else {
+            checkSql = 'SELECT id FROM cart_items WHERE user_id = ? AND design_id = ? AND selected_file_id IS NULL AND variant_id IS NULL';
+            checkParams = [userId, designId];
+          }
         } else {
-          checkSql = fId
-            ? 'SELECT id FROM cart_items WHERE session_id = ? AND design_id = ? AND (selected_file_id = ? OR (selected_file_id IS NULL AND variant_id = ?))'
-            : 'SELECT id FROM cart_items WHERE session_id = ? AND design_id = ? AND selected_file_id IS NULL AND variant_id IS NULL';
-          checkParams = fId ? [sessionId, designId, fId, fId] : [sessionId, designId];
+          if (cleanSelectedFileId) {
+            checkSql = 'SELECT id FROM cart_items WHERE session_id = ? AND design_id = ? AND (selected_file_id = ? OR (selected_file_id IS NULL AND variant_id = ?))';
+            checkParams = [sessionId, designId, cleanSelectedFileId, cleanSelectedFileId];
+          } else if (cleanVariantId) {
+            checkSql = 'SELECT id FROM cart_items WHERE session_id = ? AND design_id = ? AND selected_file_id IS NULL AND variant_id = ?';
+            checkParams = [sessionId, designId, cleanVariantId];
+          } else {
+            checkSql = 'SELECT id FROM cart_items WHERE session_id = ? AND design_id = ? AND selected_file_id IS NULL AND variant_id IS NULL';
+            checkParams = [sessionId, designId];
+          }
         }
         const existing = await db.query(checkSql, checkParams);
 
         if (Array.isArray(existing) && existing.length === 0) {
           const insertSql = 'INSERT INTO cart_items (user_id, session_id, design_id, selected_file_id, variant_id) VALUES (?, ?, ?, ?, ?)';
-          await db.query(insertSql, [userId || null, userId ? null : sessionId, designId, fId, fId]);
+          await db.query(insertSql, [userId || null, userId ? null : sessionId, designId, cleanSelectedFileId, cleanVariantId]);
         }
         return true;
       } catch (err) {
@@ -141,17 +178,22 @@ class Cart {
 
     const key = userId ? `user_${userId}` : `sess_${sessionId}`;
     const list = fallbackCarts.get(key) || [];
-    if (!list.includes(parseInt(designId))) {
-      list.push(parseInt(designId));
+    const exists = list.some(e => {
+      const dId = typeof e === 'object' ? e.design_id : e;
+      const fId = typeof e === 'object' ? (e.selected_file_id || e.variant_id || null) : null;
+      return Number(dId) === Number(designId) && Number(fId || 0) === Number(cleanSelectedFileId || cleanVariantId || 0);
+    });
+    if (!exists) {
+      list.push({ design_id: parseInt(designId, 10), selected_file_id: cleanSelectedFileId, variant_id: cleanVariantId });
       fallbackCarts.set(key, list);
     }
     return true;
   }
 
   static async removeItem(userId, sessionId, designId, selectedFileId = null) {
+    const fId = selectedFileId ? parseInt(selectedFileId, 10) : null;
     if (db.isConnected()) {
       try {
-        const fId = selectedFileId ? parseInt(selectedFileId, 10) : null;
         let deleteSql, deleteParams;
         if (fId) {
           deleteSql = userId
@@ -173,7 +215,13 @@ class Cart {
 
     const key = userId ? `user_${userId}` : `sess_${sessionId}`;
     let list = fallbackCarts.get(key) || [];
-    list = list.filter(id => id != designId);
+    list = list.filter(e => {
+      const dId = typeof e === 'object' ? e.design_id : e;
+      const eFileId = typeof e === 'object' ? (e.selected_file_id || e.variant_id || null) : null;
+      if (Number(dId) !== Number(designId)) return true;
+      if (fId) return Number(eFileId || 0) !== Number(fId);
+      return false;
+    });
     fallbackCarts.set(key, list);
     return true;
   }
@@ -202,12 +250,18 @@ class Cart {
         const guestItems = await db.query('SELECT design_id, selected_file_id, variant_id FROM cart_items WHERE session_id = ?', [sessionId]);
         if (Array.isArray(guestItems)) {
           for (const item of guestItems) {
-            const fId = item.selected_file_id || item.variant_id || null;
-            const userItems = fId
-              ? await db.query('SELECT id FROM cart_items WHERE user_id = ? AND design_id = ? AND (selected_file_id = ? OR variant_id = ?)', [userId, item.design_id, fId, fId])
-              : await db.query('SELECT id FROM cart_items WHERE user_id = ? AND design_id = ? AND selected_file_id IS NULL AND variant_id IS NULL', [userId, item.design_id]);
+            const selFileId = item.selected_file_id ? parseInt(item.selected_file_id, 10) : null;
+            const varId = (!selFileId && item.variant_id) ? parseInt(item.variant_id, 10) : null;
+            let userItems;
+            if (selFileId) {
+              userItems = await db.query('SELECT id FROM cart_items WHERE user_id = ? AND design_id = ? AND (selected_file_id = ? OR (selected_file_id IS NULL AND variant_id = ?))', [userId, item.design_id, selFileId, selFileId]);
+            } else if (varId) {
+              userItems = await db.query('SELECT id FROM cart_items WHERE user_id = ? AND design_id = ? AND selected_file_id IS NULL AND variant_id = ?', [userId, item.design_id, varId]);
+            } else {
+              userItems = await db.query('SELECT id FROM cart_items WHERE user_id = ? AND design_id = ? AND selected_file_id IS NULL AND variant_id IS NULL', [userId, item.design_id]);
+            }
             if (!userItems || userItems.length === 0) {
-              await db.query('INSERT INTO cart_items (user_id, session_id, design_id, selected_file_id, variant_id) VALUES (?, NULL, ?, ?, ?)', [userId, item.design_id, fId, fId]);
+              await db.query('INSERT INTO cart_items (user_id, session_id, design_id, selected_file_id, variant_id) VALUES (?, NULL, ?, ?, ?)', [userId, item.design_id, selFileId, varId]);
             }
           }
           await db.query('DELETE FROM cart_items WHERE session_id = ?', [sessionId]);

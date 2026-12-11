@@ -287,9 +287,11 @@ exports.postSettings = async (req, res, next) => {
       updates.format_keyword_dictionary = JSON.stringify(parsedDict);
     }
 
-    // Preloader Settings
+    // Preloader Settings (explicitly persist '0' when unchecked in main settings form)
     if (b.preloader_enabled !== undefined) {
-      updates.preloader_enabled = (b.preloader_enabled === '1' || b.preloader_enabled === 'true') ? '1' : '0';
+      updates.preloader_enabled = (b.preloader_enabled === '1' || b.preloader_enabled === 'true' || b.preloader_enabled === 'on') ? '1' : '0';
+    } else if (b._preloader_form_present === '1' || b.preloader_style !== undefined) {
+      updates.preloader_enabled = '0';
     }
     const validStyles = ['stitching_hexagon', 'needle_loop', 'spool_progress', 'logo_reveal', 'dots_stitches', 'custom_upload', 'pulsing_glow', 'progress_ring'];
     if (b.preloader_style && validStyles.includes(b.preloader_style.trim())) {
@@ -305,7 +307,9 @@ exports.postSettings = async (req, res, next) => {
       updates.preloader_frequency = b.preloader_frequency.trim();
     }
     if (b.preloader_show_tagline !== undefined) {
-      updates.preloader_show_tagline = (b.preloader_show_tagline === '1' || b.preloader_show_tagline === 'true') ? '1' : '0';
+      updates.preloader_show_tagline = (b.preloader_show_tagline === '1' || b.preloader_show_tagline === 'true' || b.preloader_show_tagline === 'on') ? '1' : '0';
+    } else if (b._preloader_form_present === '1' || b.preloader_style !== undefined) {
+      updates.preloader_show_tagline = '0';
     }
     if (b.preloader_min_time !== undefined && !isNaN(parseInt(b.preloader_min_time, 10))) {
       updates.preloader_min_time = String(Math.max(200, Math.min(5000, parseInt(b.preloader_min_time, 10))));
@@ -396,10 +400,7 @@ exports.postSettings = async (req, res, next) => {
     await Setting.updateAll(updates);
     const refreshedSettings = await Setting.getAll();
     if (req.app) {
-      req.app.locals.siteSettings = {
-        ...(req.app.locals.siteSettings || {}),
-        ...refreshedSettings
-      };
+      req.app.locals.siteSettings = refreshedSettings;
     }
 
     const successMessage = 'Store settings and social media links updated successfully! All changes are synchronized with the website footer.';
@@ -495,10 +496,7 @@ exports.postHomepageEditor = async (req, res, next) => {
 
     const refreshedSettings = await Setting.getAll();
     if (req.app) {
-      req.app.locals.siteSettings = {
-        ...(req.app.locals.siteSettings || {}),
-        ...refreshedSettings
-      };
+      req.app.locals.siteSettings = refreshedSettings;
     }
 
     req.flash('success', 'Homepage content updated successfully! All changes are live on the customer website.');
@@ -551,10 +549,7 @@ exports.postFeatureCardsApi = async (req, res, next) => {
 
     const refreshedSettings = await Setting.getAll();
     if (req.app) {
-      req.app.locals.siteSettings = {
-        ...(req.app.locals.siteSettings || {}),
-        ...refreshedSettings
-      };
+      req.app.locals.siteSettings = refreshedSettings;
     }
 
     return res.json({
